@@ -1,0 +1,1762 @@
+# Personal Finance App — Architecture
+
+## 1. Overview
+
+This project is a private, single-user personal finance application designed primarily for iPhone.
+
+The app automatically aggregates financial data from the owner's institutions and provides:
+
+* account balances
+* transaction history
+* monthly budgeting
+* spending categorization
+* income and savings tracking
+* investment holdings
+* retirement accounts
+* recurring expenses and income
+* net-worth history
+* financial insights
+
+Initial institutions:
+
+* Chase
+
+  * checking
+  * credit card
+* Fidelity
+
+  * retirement accounts
+* Charles Schwab
+
+  * brokerage accounts
+
+The user should not need to manually upload CSV files during normal use.
+
+---
+
+# 2. Product Principles
+
+## 2.1 Automatic by default
+
+Financial data should synchronize automatically using Plaid webhooks and scheduled reconciliation jobs.
+
+Opening the app should show recent financial information without requiring manual imports.
+
+CSV/JSON import may exist later as a recovery or migration feature, but is not the normal ingestion path.
+
+## 2.2 Supabase is the source of truth
+
+Supabase Postgres is the canonical application datastore.
+
+The iPhone may maintain a local SQLite cache, but the cache is:
+
+* disposable
+* reconstructable
+* not authoritative
+
+A new phone should be able to restore the complete application state by authenticating and synchronizing from Supabase.
+
+## 2.3 Plaid is an ingestion provider
+
+Plaid is responsible for communicating with banks and brokerages.
+
+Plaid is **not** the application's domain model.
+
+All Plaid responses must be normalized into application-owned models before entering the rest of the system.
+
+This allows Plaid to eventually be replaced or supplemented by another provider without rewriting the UI or financial calculations.
+
+## 2.4 Financial correctness is more important than cleverness
+
+The application must correctly distinguish:
+
+* purchases
+* income
+* refunds
+* internal transfers
+* credit-card payments
+* investment transfers
+* security purchases and sales
+
+Incorrectly counting transfers as spending is considered a serious correctness bug.
+
+---
+
+# 3. High-Level Architecture
+
+```text
+                 Financial Institutions
+
+           Chase     Fidelity     Schwab
+              \         |          /
+               \        |         /
+                    PLAID
+                      |
+             APIs + Webhooks
+                      |
+                      v
+          Supabase Edge Functions
+                      |
+             normalization layer
+                      |
+                      v
+              Supabase Postgres
+              CANONICAL DATABASE
+                      |
+                authenticated API
+                      |
+                      v
+             Expo / React Native
+                 iPhone App
+                      |
+                      v
+                 SQLite cache
+```
+
+The system has four major layers:
+
+1. External financial institutions
+2. Plaid
+3. Supabase backend
+4. Native mobile client
+
+---
+
+# 4. Technology Stack
+
+## Mobile
+
+* Expo
+* React Native
+* TypeScript
+* Expo Router
+* TanStack Query
+* expo-sqlite
+* expo-secure-store
+* Zod
+
+## Backend
+
+* Supabase Postgres
+* Supabase Auth
+* Supabase Edge Functions
+* Supabase Cron
+* Row Level Security
+
+## Financial data
+
+* Plaid Link
+* Plaid Transactions
+* Plaid Investments
+* Plaid webhooks
+
+---
+
+# 5. Repository Structure
+
+Target structure:
+
+```text
+finance-app/
+│
+├── mobile/
+│   ├── app/
+│   │   ├── (auth)/
+│   │   ├── (tabs)/
+│   │   ├── account/
+│   │   ├── transaction/
+│   │   └── connect/
+│   │
+│   ├── src/
+│   │   ├── components/
+│   │   ├── features/
+│   │   ├── hooks/
+│   │   ├── lib/
+│   │   ├── repositories/
+│   │   ├── services/
+│   │   ├── theme/
+│   │   └── types/
+│   │
+│   └── package.json
+│
+├── supabase/
+│   ├── migrations/
+│   ├── functions/
+│   │   ├── _shared/
+│   │   ├── create-link-token/
+│   │   ├── exchange-public-token/
+│   │   ├── plaid-webhook/
+│   │   ├── sync-transactions/
+│   │   ├── sync-investments/
+│   │   └── reconcile-items/
+│   │
+│   ├── tests/
+│   └── config.toml
+│
+├── docs/
+│   └── architecture.md
+│
+├── AGENTS.md
+└── README.md
+```
+
+---
+
+# 6. Data Ownership
+
+## Supabase owns
+
+The canonical versions of:
+
+* institutions
+* accounts
+* transactions
+* categories
+* category rules
+* budgets
+* balance history
+* securities
+* holdings
+* investment transactions
+* recurring streams
+* monthly summaries
+* net-worth history
+
+## Mobile owns
+
+Only temporary or device-specific state such as:
+
+* local cache
+* navigation state
+* UI preferences
+* Face ID lock state
+* cached server responses
+
+The mobile cache may be deleted at any time without losing canonical financial data.
+
+## Plaid owns
+
+External provider state such as:
+
+* institution connectivity
+* Plaid Item state
+* provider transaction identifiers
+* provider security identifiers
+
+Plaid data is copied and normalized into our canonical data model.
+
+---
+
+# 7. Core Data Model
+
+## User
+
+```text
+profiles
+```
+
+Contains application preferences such as:
+
+* timezone
+* currency
+* display name
+
+The initial application supports exactly one owner, but tables should still use `user_id`.
+
+---
+
+## Institution
+
+```text
+institutions
+```
+
+Represents:
+
+```text
+Chase
+Fidelity
+Charles Schwab
+```
+
+Example fields:
+
+```text
+id
+user_id
+provider
+provider_institution_id
+name
+logo_url
+primary_color
+```
+
+---
+
+## Account
+
+```text
+accounts
+```
+
+Examples:
+
+```text
+Chase Checking
+Chase Sapphire
+Fidelity 401(k)
+Schwab Brokerage
+```
+
+Important fields:
+
+```text
+id
+user_id
+institution_id
+
+provider
+provider_account_id
+
+name
+official_name
+nickname
+
+type
+subtype
+
+current_balance_minor
+available_balance_minor
+
+currency_code
+
+is_hidden
+is_active
+
+balance_as_of
+```
+
+Provider account IDs must be retained for synchronization.
+
+---
+
+# 8. Money Representation
+
+Currency calculations must not use JavaScript floating-point values.
+
+USD values are stored as integer cents.
+
+Example:
+
+```text
+$12.34
+```
+
+becomes:
+
+```text
+1234
+```
+
+Example:
+
+```typescript
+const amountMinor = 1234;
+```
+
+Fractional security quantities are stored using an exact decimal/numeric type rather than integer cents.
+
+Example:
+
+```text
+12.48291 shares
+```
+
+may use Postgres `numeric`.
+
+---
+
+# 9. Transaction Model
+
+Transactions are the core ledger.
+
+```text
+transactions
+```
+
+Important fields:
+
+```text
+id
+
+user_id
+account_id
+
+provider
+provider_transaction_id
+
+pending_transaction_provider_id
+
+transaction_date
+authorized_at
+posted_at
+
+merchant_name_raw
+merchant_name_clean
+merchant_name_override
+
+description_raw
+
+amount_minor
+currency_code
+
+pending
+
+provider_category_primary
+provider_category_detailed
+
+category_id
+category_source
+
+cashflow_type
+cashflow_source
+
+is_transfer
+transfer_group_id
+
+recurring_stream_id
+
+note
+
+excluded_from_budget
+
+removed_at
+
+created_at
+updated_at
+```
+
+---
+
+# 10. Canonical Transaction Sign Convention
+
+The application uses:
+
+```text
+positive amount = money coming in
+negative amount = money going out
+```
+
+Examples:
+
+```text
+Paycheck
++$4,000
+
+Restaurant
+-$42
+
+Refund
++$42
+```
+
+Plaid-specific sign conventions must be converted at the ingestion boundary.
+
+UI and financial calculations should not need to understand Plaid sign behavior.
+
+---
+
+# 11. Transaction Classification
+
+Every transaction receives a `cashflow_type`.
+
+Possible initial values:
+
+```text
+income
+expense
+transfer
+investment
+adjustment
+```
+
+Examples:
+
+```text
+Salary
+→ income
+
+Chipotle
+→ expense
+
+Checking → Savings
+→ transfer
+
+Checking → Brokerage
+→ transfer
+
+Credit-card payment
+→ transfer
+
+Security purchase
+→ investment
+```
+
+Only ordinary expenses participate in normal spending calculations.
+
+---
+
+# 12. Transfer Handling
+
+Transfers must not count as income or spending.
+
+Examples:
+
+```text
+Checking → Savings
+
+-$1,000 checking
++$1,000 savings
+```
+
+Net financial effect:
+
+```text
+$0 spending
+$0 income
+```
+
+Both transactions may share:
+
+```text
+transfer_group_id
+```
+
+---
+
+## Credit-card payments
+
+Example:
+
+```text
+Chase Checking
+-$1,200
+
+Chase Sapphire
++$1,200
+```
+
+This is a transfer.
+
+The purchases already recorded on the credit card represent the actual spending.
+
+The payment must therefore be excluded from expense calculations.
+
+---
+
+## Transfer detection
+
+Automatic detection may consider:
+
+* opposite signed amounts
+* same or nearly identical absolute value
+* transactions within a small date window
+* accounts both owned by the user
+* merchant/description signals
+
+Only high-confidence matches should be automatically linked.
+
+Ambiguous matches should be suggested for confirmation.
+
+Manual decisions override automatic detection.
+
+---
+
+# 13. Pending Transactions
+
+Pending and posted transactions must not both contribute to spending.
+
+Example lifecycle:
+
+```text
+Pending:
+SQ *BLUE BOTTLE
+-$6.42
+
+later
+
+Posted:
+Blue Bottle Coffee
+-$6.42
+```
+
+The posted record replaces or supersedes the pending transaction.
+
+User modifications made while the transaction was pending should be transferred to the posted version when appropriate.
+
+Examples:
+
+* category
+* merchant override
+* note
+* transfer decision
+
+---
+
+# 14. Categorization
+
+Category precedence:
+
+```text
+1. user override
+2. category rule
+3. provider category mapping
+4. Uncategorized
+```
+
+Provider updates must never overwrite an explicit user category.
+
+---
+
+## Category rules
+
+Example:
+
+```text
+merchant contains "TRADER JOE"
+→ Groceries
+```
+
+Example:
+
+```text
+merchant exactly "Blue Bottle Coffee"
+→ Coffee
+```
+
+Rules are deterministic and ordered by priority.
+
+Initial rule types:
+
+```text
+merchant_exact
+merchant_contains
+description_contains
+account
+```
+
+Regex rules are intentionally excluded from the first version.
+
+---
+
+# 15. Plaid Architecture
+
+Plaid handles external institution connectivity.
+
+The mobile application must never contain:
+
+```text
+PLAID_SECRET
+Plaid access tokens
+Supabase secret/service keys
+database credentials
+```
+
+---
+
+# 16. Connecting an Institution
+
+Flow:
+
+```text
+iPhone
+  |
+  | request Link token
+  v
+Supabase Edge Function
+  |
+  v
+Plaid
+  |
+  | link_token
+  v
+iPhone
+  |
+  | Plaid Link
+  v
+User authenticates with institution
+  |
+  | public_token
+  v
+Edge Function
+  |
+  | exchange token
+  v
+Plaid
+  |
+  | access_token
+  v
+encrypted server-side storage
+```
+
+The permanent Plaid access token never reaches the mobile application.
+
+---
+
+# 17. Plaid Item Storage
+
+Sensitive Plaid information belongs in:
+
+```text
+private.plaid_items
+```
+
+Example fields:
+
+```text
+id
+user_id
+
+plaid_item_id
+provider_institution_id
+
+access_token_ciphertext
+
+transactions_cursor
+
+transactions_initialized
+
+item_status
+
+last_transactions_sync_at
+last_investments_sync_at
+last_balance_sync_at
+last_webhook_at
+
+last_error_code
+```
+
+The `private` schema must not be exposed through Supabase's client Data API.
+
+---
+
+# 18. Plaid Token Encryption
+
+Plaid access tokens should not be stored as plaintext.
+
+Conceptually:
+
+```text
+Plaid access token
+        ↓
+authenticated encryption
+        ↓
+ciphertext
+        ↓
+private.plaid_items
+```
+
+The encryption key lives in Supabase server secrets.
+
+It does not live in Postgres beside the ciphertext.
+
+It never reaches the phone.
+
+---
+
+# 19. Transaction Synchronization
+
+Primary transaction synchronization uses:
+
+```text
+Plaid /transactions/sync
+```
+
+The backend stores the Plaid cursor.
+
+Conceptual algorithm:
+
+```text
+cursor = stored_cursor
+
+repeat:
+    response = transactionsSync(cursor)
+
+    process response.added
+    process response.modified
+    process response.removed
+
+    cursor = response.next_cursor
+
+until has_more == false
+
+save cursor
+```
+
+The cursor must only be committed after transaction writes succeed.
+
+---
+
+# 20. Webhook Flow
+
+Plaid webhooks are the primary signal that new data exists.
+
+```text
+Bank activity
+    ↓
+Plaid detects update
+    ↓
+Plaid webhook
+    ↓
+Supabase Edge Function
+    ↓
+validate webhook
+    ↓
+identify Item
+    ↓
+sync changed data
+    ↓
+Postgres
+```
+
+Webhook handlers must be:
+
+* authenticated/verified
+* idempotent
+* retry-safe
+
+Duplicate webhook delivery must not create duplicate financial records.
+
+---
+
+# 21. Daily Reconciliation
+
+A scheduled Supabase Cron job runs approximately once per day.
+
+Its purpose is reliability, not primary synchronization.
+
+Conceptually:
+
+```text
+Cron
+ ↓
+find active Plaid Items
+ ↓
+check last successful sync
+ ↓
+check Item health
+ ↓
+request refresh if needed
+ ↓
+process resulting updates
+```
+
+This catches:
+
+* missed webhooks
+* temporarily unavailable institutions
+* stale connections
+* refresh failures
+
+---
+
+# 22. Investment Architecture
+
+Investment accounts use Plaid Investments.
+
+Primary entities:
+
+```text
+accounts
+securities
+holdings
+investment_transactions
+```
+
+---
+
+## Securities
+
+Example:
+
+```text
+Vanguard Total Stock Market ETF
+Ticker: VTI
+```
+
+Stored once per provider security ID.
+
+---
+
+## Holdings
+
+Holdings represent current state.
+
+Example:
+
+```text
+Schwab Brokerage
+
+VTI
+12.4 shares
+$3,400
+
+AAPL
+8 shares
+$2,200
+
+Cash
+$1,000
+```
+
+Holdings are updated in place.
+
+We do not store every Plaid holdings response forever.
+
+---
+
+## Investment transactions
+
+Examples:
+
+```text
+BUY
+SELL
+DIVIDEND
+INTEREST
+FEE
+TRANSFER
+```
+
+Investment transactions are durable historical records.
+
+Security purchases are not ordinary monthly expenses.
+
+---
+
+# 23. Balance History
+
+Current balances live on accounts.
+
+Historical balances live in:
+
+```text
+balance_snapshots
+```
+
+Example:
+
+```text
+account_id
+snapshot_date
+balance_minor
+source_updated_at
+```
+
+One canonical snapshot per account per day is sufficient initially.
+
+Re-running a synchronization on the same day may update that day's snapshot.
+
+---
+
+# 24. Net Worth
+
+Current net worth:
+
+```text
+sum(latest signed account balances)
+```
+
+Example:
+
+```text
+Checking            +$12,000
+401(k)              +$32,000
+Brokerage           +$40,000
+Credit Card          -$2,000
+────────────────────────────
+Net Worth            $82,000
+```
+
+Investment, retirement, checking, and savings accounts contribute positively.
+
+Credit and loan liabilities contribute negatively.
+
+---
+
+# 25. Monthly Budgeting
+
+Budgets exist per calendar month.
+
+```text
+budgets
+budget_lines
+```
+
+Example:
+
+```text
+December 2026
+
+Dining             $700
+Groceries          $450
+Shopping           $500
+Transportation     $350
+```
+
+Initial budget sections:
+
+```text
+Fixed
+Flexible
+Goals
+```
+
+There is no envelope rollover in the initial version.
+
+---
+
+# 26. Budget Calculations
+
+Ordinary spending includes transactions where:
+
+```text
+cashflow_type = expense
+removed_at IS NULL
+excluded_from_budget = false
+```
+
+Transfers and investments are excluded.
+
+Pending expenses are tracked separately.
+
+Example:
+
+```text
+Dining budget     $700
+
+Posted            $420
+Pending             $61
+
+Committed         $481
+Remaining         $219
+```
+
+---
+
+# 27. Monthly Summary
+
+Store precomputed monthly summaries.
+
+```text
+monthly_summaries
+```
+
+Example fields:
+
+```text
+user_id
+month
+
+income_minor
+expense_minor
+saved_minor
+savings_rate_bps
+```
+
+Savings formula:
+
+```text
+saved = income - ordinary expenses
+```
+
+Savings rate:
+
+```text
+saved / income
+```
+
+Internal transfers are excluded.
+
+---
+
+# 28. Category Summaries
+
+Store:
+
+```text
+monthly_category_summaries
+```
+
+Example:
+
+```text
+month
+category_id
+
+posted_spend_minor
+pending_spend_minor
+transaction_count
+```
+
+These power Home and Budget without scanning the full transaction table on every render.
+
+---
+
+# 29. Mobile Architecture
+
+Primary tabs:
+
+```text
+Home
+Transactions
+Budget
+Accounts
+Settings
+```
+
+---
+
+# 30. Home Screen
+
+Home answers:
+
+```text
+What do I have?
+Where is my money going?
+Am I on track?
+What happens next?
+```
+
+Primary modules:
+
+```text
+Net Worth
+
+This Month
+- income
+- spending
+- saved
+- savings rate
+
+Budget Progress
+
+Account Summary
+
+Recent Activity
+
+Upcoming / Recurring
+```
+
+Home should render cached summary data immediately and refresh quietly.
+
+---
+
+# 31. Transactions Screen
+
+The transaction feed supports:
+
+* chronological history
+* pagination
+* merchant search
+* category filtering
+* account filtering
+* date range
+* pending filtering
+* transfer filtering
+
+Transaction detail allows:
+
+* category changes
+* merchant override
+* notes
+* mark/link transfer
+* recurring confirmation
+
+User edits must survive provider refreshes.
+
+---
+
+# 32. Budget Screen
+
+The Budget screen displays:
+
+```text
+Income
+Spending
+Saved
+Savings Rate
+Unallocated Budget
+```
+
+Each budget category shows:
+
+```text
+target
+posted spend
+pending spend
+remaining
+progress
+```
+
+Tapping a category shows contributing transactions.
+
+---
+
+# 33. Accounts Screen
+
+Accounts are grouped into:
+
+```text
+Cash
+Credit
+Retirement
+Investments
+Other
+```
+
+Account detail includes:
+
+* latest balance
+* balance history
+* account-specific transactions
+* sync health
+
+Investment account detail additionally includes:
+
+* holdings
+* market value
+* cost basis when available
+* investment transactions
+
+---
+
+# 34. Recurring Transactions
+
+Recurring streams include:
+
+* subscriptions
+* bills
+* rent
+* paychecks
+* recurring transfers
+
+Possible states:
+
+```text
+candidate
+confirmed
+dismissed
+```
+
+The user can:
+
+* confirm
+* dismiss
+* rename
+* edit frequency
+* exclude a false detection
+
+Recurring detection must never silently alter historical spending.
+
+---
+
+# 35. Supabase Security
+
+Every client-visible financial table must:
+
+```text
+have user_id
+have RLS enabled
+have explicit policies
+```
+
+Standard ownership condition:
+
+```sql
+auth.uid() = user_id
+```
+
+The client uses the Supabase publishable key.
+
+Security depends on correct RLS.
+
+Server-side privileged functions may use server credentials but must carefully resolve ownership before accessing data.
+
+---
+
+# 36. Mobile Authentication
+
+Use Supabase Auth.
+
+Initial authentication options may include:
+
+* Sign in with Apple
+* email magic link
+
+Because this is a private application, open public registration should eventually be disabled.
+
+---
+
+# 37. Face ID
+
+Face ID is a local privacy feature.
+
+It prevents casual access to the app UI.
+
+It does **not** replace:
+
+* Supabase authentication
+* JWT validation
+* RLS
+
+The server must never trust Face ID as authorization.
+
+---
+
+# 38. Mobile Cache
+
+SQLite caches:
+
+```text
+current accounts
+categories
+current budget
+monthly summaries
+recent ~90 days transactions
+current holdings
+```
+
+The cache is bounded.
+
+Old transaction pages may be fetched from Supabase when requested.
+
+---
+
+## Cache behavior
+
+On launch:
+
+```text
+SQLite
+  ↓
+render immediately
+
+then
+
+Supabase
+  ↓
+refresh
+  ↓
+update cache
+  ↓
+update UI
+```
+
+This provides fast startup and useful offline behavior.
+
+---
+
+# 39. Offline Behavior
+
+Offline mode supports read access to cached data.
+
+Initial versions may require network access for mutations such as:
+
+* category edits
+* notes
+* budget updates
+* account linking
+
+A future version may queue safe offline mutations.
+
+Do not introduce offline write conflict resolution until needed.
+
+---
+
+# 40. Error and Staleness States
+
+Every connected institution has synchronization health.
+
+Possible states:
+
+```text
+healthy
+syncing
+stale
+needs_attention
+error
+```
+
+Existing financial history remains visible even when an institution requires reauthentication.
+
+Provider failures must not wipe locally stored/canonical historical data.
+
+---
+
+# 41. Performance
+
+Avoid loading full transaction history for common views.
+
+Use:
+
+* pagination
+* indexed queries
+* monthly aggregate tables
+* bounded mobile cache
+
+Important indexes include:
+
+```text
+transactions(user_id, transaction_date)
+
+transactions(account_id, transaction_date)
+
+transactions(user_id, category_id, transaction_date)
+
+transactions(user_id, provider, provider_transaction_id)
+
+balance_snapshots(account_id, snapshot_date)
+
+holdings(account_id, security_id)
+```
+
+---
+
+# 42. Logging and Observability
+
+Store operational sync metadata in:
+
+```text
+private.sync_runs
+```
+
+Examples:
+
+```text
+sync type
+start time
+end time
+status
+pages processed
+records added
+records modified
+records removed
+sanitized error code
+```
+
+Do not store full Plaid responses simply for debugging.
+
+Never log:
+
+* access tokens
+* auth headers
+* full bank account numbers
+* secret keys
+
+---
+
+# 43. Data Export
+
+The app should eventually support:
+
+```text
+CSV transaction export
+JSON full-data export
+```
+
+Export comes from canonical Supabase data.
+
+CSV is an export/recovery feature, not the normal ingestion workflow.
+
+---
+
+# 44. Initial Implementation Roadmap
+
+## Iteration 0
+
+Foundation.
+
+Build:
+
+* Expo project
+* navigation shell
+* Supabase local development
+* CI
+* lint/typecheck/tests
+* README
+
+No financial logic yet.
+
+---
+
+## Iteration 1
+
+Canonical database and security.
+
+Build:
+
+* Supabase Auth
+* core schema
+* migrations
+* RLS
+* default categories
+
+---
+
+## Iteration 2
+
+Complete UX using fixtures.
+
+Build:
+
+* Home
+* Transactions
+* Budget
+* Accounts
+* Settings
+
+Use fake Chase/Fidelity/Schwab data.
+
+---
+
+## Iteration 3
+
+Plaid Sandbox linking.
+
+Build:
+
+* Plaid Link
+* link token function
+* token exchange
+* encrypted Plaid Item storage
+* account discovery
+
+---
+
+## Iteration 4
+
+Transactions synchronization.
+
+Build:
+
+* webhook validation
+* `/transactions/sync`
+* cursor lifecycle
+* added/modified/removed processing
+* idempotency
+
+---
+
+## Iteration 5
+
+Real Chase connection.
+
+Connect the first Production Plaid Item only after Sandbox behavior is proven.
+
+---
+
+## Iteration 6
+
+Financial intelligence.
+
+Build:
+
+* categorization
+* category rules
+* pending reconciliation
+* transfer detection
+* credit-card payment detection
+
+---
+
+## Iteration 7
+
+Budgeting.
+
+Build:
+
+* monthly budgets
+* summaries
+* savings calculations
+* category drill-down
+
+---
+
+## Iteration 8
+
+Investments.
+
+Build:
+
+* securities
+* holdings
+* investment transactions
+* Fidelity
+* Schwab
+
+---
+
+## Iteration 9
+
+Net-worth history.
+
+Build:
+
+* daily balance snapshots
+* net-worth history
+* charts
+
+---
+
+## Iteration 10
+
+Recurring transactions.
+
+Build:
+
+* subscription detection
+* recurring income
+* upcoming payments
+
+---
+
+## Iteration 11
+
+Offline/cache and reliability.
+
+Build:
+
+* SQLite cache
+* offline reads
+* scheduled reconciliation
+* sync diagnostics
+
+---
+
+## Iteration 12
+
+Production hardening.
+
+Build:
+
+* Face ID
+* export
+* delete data
+* security audit
+* recovery procedures
+
+---
+
+## Iteration 13
+
+Insights.
+
+Possible features:
+
+* spending trends
+* savings trends
+* category comparisons
+* recurring-expense changes
+* natural-language financial questions
+
+---
+
+# 45. Architectural Guardrails
+
+The following decisions should not be changed casually.
+
+## Canonical datastore
+
+```text
+Supabase Postgres
+```
+
+Not SQLite.
+
+## Local storage
+
+```text
+SQLite = cache
+```
+
+Not canonical history.
+
+## Financial provider
+
+```text
+Plaid = ingestion provider
+```
+
+Not application domain model.
+
+## Backend
+
+```text
+Supabase Edge Functions
+```
+
+Do not introduce another backend platform without a concrete need.
+
+## Security
+
+Plaid secrets and access tokens never reach the mobile client.
+
+## Transfers
+
+Transfers and credit-card payments do not count as spending.
+
+## Investments
+
+Security purchases do not count as ordinary expenses.
+
+## Provider refreshes
+
+Provider updates never overwrite explicit user edits.
+
+## Schema
+
+All database changes occur through migrations.
+
+## Synchronization
+
+All synchronization logic must be idempotent and safe to retry.
+
+---
+
+# 46. Deferred Decisions
+
+The following are intentionally not decided yet:
+
+* exact charting library
+* offline mutation queue
+* web application
+* iPad-specific layout
+* complex envelope-budget rollover
+* AI provider
+* advanced investment analytics
+* realtime Supabase subscriptions versus foreground query refresh
+* advanced merchant fuzzy matching
+
+Do not solve these until there is a demonstrated product need.
+
+---
+
+# 47. Definition of Architectural Success
+
+The architecture is working correctly when:
+
+1. A transaction can occur at Chase without the phone being open.
+2. Plaid eventually detects it.
+3. A webhook reaches Supabase.
+4. The transaction is normalized and stored once.
+5. Opening the iPhone app shows the new transaction.
+6. The correct category and budget totals update.
+7. Credit-card payments and transfers do not distort spending.
+8. Investment balances contribute correctly to net worth.
+9. Losing or replacing the phone does not lose financial history.
+10. Plaid credentials are never exposed to the client.
+11. Clearing SQLite does not lose application data.
+12. Replaying synchronization jobs produces the same final state.
+
+That is the core technical contract for this project.
