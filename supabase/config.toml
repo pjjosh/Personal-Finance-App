@@ -3,6 +3,7 @@ project_id = "personal-finance-app"
 [api]
 enabled = true
 port = 54321
+schemas = ["public", "graphql_public"]
 
 [db]
 port = 54322
@@ -15,3 +16,14 @@ enabled = false
 [studio]
 enabled = true
 port = 54323
+
+[auth]
+enabled = true
+enable_signup = false
+enable_anonymous_sign_ins = false
+site_url = "personalfinance://auth-callback"
+additional_redirect_urls = ["personalfinance://auth-callback"]
+
+[local_smtp]
+enabled = true
+port = 54324
