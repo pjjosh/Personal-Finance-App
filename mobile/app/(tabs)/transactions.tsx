@@ -1,5 +1,1 @@
-import { PlaceholderScreen } from '../../src/components/PlaceholderScreen';
-
-export default function TransactionsScreen() {
-  return <PlaceholderScreen title="Transactions" />;
-}
+export { TransactionsScreen as default } from '../../src/features/finance/TransactionsScreen';

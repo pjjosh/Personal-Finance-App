@@ -1,5 +1,1 @@
-import { PlaceholderScreen } from '../../src/components/PlaceholderScreen';
-
-export default function BudgetScreen() {
-  return <PlaceholderScreen title="Budget" />;
-}
+export { BudgetScreen as default } from '../../src/features/finance/BudgetScreen';

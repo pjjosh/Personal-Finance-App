@@ -1,5 +1,1 @@
-import { PlaceholderScreen } from '../../src/components/PlaceholderScreen';
-
-export default function HomeScreen() {
-  return <PlaceholderScreen title="Home" />;
-}
+export { HomeScreen as default } from '../../src/features/finance/HomeScreen';

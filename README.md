@@ -1,6 +1,6 @@
 # Personal Finance App
 
-A private iPhone app for tracking accounts and net worth. The app currently provides owner sign-in, a five-tab navigation shell, and the canonical Supabase schema.
+A private iPhone app for tracking accounts and net worth. After owner sign-in, the five tabs show fictional Chase, Fidelity, and Charles Schwab activity. Transaction edits update the sample screens for the current session.
 
 ## Run Supabase locally
 
@@ -33,7 +33,7 @@ For a physical iPhone, connect it to the same network as the Mac, set `EXPO_PUBL
 
 On the sign-in screen, enter the owner's email and request a link. Open the message in Mailpit (local port `54324`) and open the link in the simulator or on the iPhone that requested it. If iOS asks to open Personal Finance, tap **Open**. For a physical iPhone, open Mailpit using the Mac's LAN IP and replace the loopback host in the verification link with the Mac's LAN IP if needed. Keep the link's path and query intact.
 
-After sign-in, confirm the five tabs are accessible. Relaunch the app to check that the session persists, then use **Settings → Sign out** to return to sign-in.
+After sign-in, open a sample account from **Home** or a category from **Budget**. Try editing a sample transaction and check the updated feed and budget. Relaunch the app to check that the session persists and the sample transaction resets, then use **Settings → Sign out** to return to sign-in.
 
 ## Run the checks
 

@@ -3,6 +3,8 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { useAuthSession } from '../src/features/auth/use-auth-session';
+import { palette } from '../src/features/finance/ui';
+import { FixtureSessionProvider } from '../src/features/fixtures/session';
 
 export default function RootLayout() {
   const session = useAuthSession();
@@ -16,19 +18,30 @@ export default function RootLayout() {
   }
 
   return (
-    <>
+    <FixtureSessionProvider key={session?.user.id ?? 'signed-out'} email={session?.user.email}>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected guard={Boolean(session)}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="account/[id]" options={detailOptions} />
+          <Stack.Screen name="transaction/[id]" options={detailOptions} />
         </Stack.Protected>
         <Stack.Protected guard={!session}>
           <Stack.Screen name="(auth)" />
         </Stack.Protected>
       </Stack>
-    </>
+    </FixtureSessionProvider>
   );
 }
+
+const detailOptions = {
+  headerShown: true,
+  headerBackButtonDisplayMode: 'minimal',
+  headerStyle: { backgroundColor: palette.background },
+  headerTintColor: palette.accent,
+  headerShadowVisible: false,
+  title: '',
+} as const;
 
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },

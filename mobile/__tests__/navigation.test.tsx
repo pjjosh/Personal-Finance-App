@@ -1,5 +1,6 @@
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { act, fireEvent, userEvent } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
@@ -112,4 +113,97 @@ test('offers a way back to sign-in when a callback is expired', async () => {
   expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
   await userEvent.setup().press(screen.getByText('Back to sign in'));
   expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
+});
+
+test('opens the budget category feed with only the contributing transactions', async () => {
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const user = userEvent.setup();
+
+  await user.press(screen.getByTestId('tab-budget'));
+  await user.press(screen.getByRole('link', { name: /^Groceries,/ }));
+  expect(screen).toHavePathname('/transactions');
+  expect(screen.getByRole('link', { name: /^Trader Joe’s,/ })).toBeVisible();
+  expect(screen.getByRole('link', { name: /^Whole Foods Market,/ })).toBeVisible();
+  expect(screen.queryByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeNull();
+
+  await user.press(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Load more transactions' })).toBeVisible();
+  await user.press(screen.getByRole('button', { name: 'Load more transactions' }));
+  expect(screen.getByRole('link', { name: /^Sonic Internet,/ })).toBeVisible();
+
+  await fireEvent.changeText(screen.getByLabelText('Search merchants'), 'missing merchant');
+  expect(screen.getByText('No transactions match your filters.')).toBeVisible();
+
+  await fireEvent.changeText(screen.getByLabelText('Search merchants'), '');
+  await user.press(screen.getByRole('button', { name: 'Show filters' }));
+  await fireEvent.changeText(screen.getByLabelText('From date'), '2026-02-30');
+  expect(screen.getByRole('alert')).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('From date'), '2026-12-16');
+  expect(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeVisible();
+  expect(screen.queryByRole('link', { name: /^Trader Joe’s,/ })).toBeNull();
+});
+
+test('shows brokerage holdings and opens an account-filtered transaction list', async () => {
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const user = userEvent.setup();
+
+  await user.press(screen.getByTestId('tab-accounts'));
+  await user.press(screen.getByRole('link', { name: /^Individual Brokerage,/ }));
+  expect(screen).toHavePathname('/account/schwab-brokerage');
+  expect(screen.getByText('Vanguard Total Stock Market ETF')).toBeVisible();
+  await user.press(screen.getByText('View all'));
+  expect(screen).toHavePathname('/transactions');
+  expect(screen.getByRole('link', { name: /^VTI purchase,/ })).toBeVisible();
+  expect(screen.queryByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeNull();
+});
+
+test('shares transaction edits across tabs and resets the sample data after sign-out', async () => {
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const user = userEvent.setup();
+
+  await user.press(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ }));
+  expect(screen).toHavePathname('/transaction/coffee');
+  await fireEvent.changeText(screen.getByLabelText('Merchant override'), 'Corner Coffee');
+  await fireEvent.changeText(screen.getByLabelText('Note'), 'Morning meeting');
+  await user.press(screen.getByRole('button', { name: 'Groceries' }));
+  await user.press(screen.getByRole('button', { name: 'Save changes' }));
+  expect(screen.getByRole('header', { name: 'Corner Coffee' })).toBeVisible();
+  await act(() => router.back());
+  expect(await screen.findByRole('link', { name: /^Corner Coffee,/ })).toBeVisible();
+  await user.press(screen.getByTestId('tab-budget'));
+  await user.press(screen.getByRole('link', { name: /^Groceries,/ }));
+  expect(screen.getByRole('link', { name: /^Corner Coffee,/ })).toBeVisible();
+  await user.press(screen.getByRole('link', { name: /^Corner Coffee,/ }));
+  expect(screen.getByDisplayValue('Morning meeting')).toBeVisible();
+
+  await act(() => emitAuth('SIGNED_OUT', null));
+  expect(screen.getByRole('header', { name: 'Sign in' })).toBeVisible();
+  await act(() => emitAuth('SIGNED_IN', session));
+  expect(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeVisible();
+  expect(screen.queryByRole('link', { name: /^Corner Coffee,/ })).toBeNull();
+});
+
+test('stores the same transfer link decision on both sample entries', async () => {
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await act(() => router.push('/transaction/card-out'));
+  const user = userEvent.setup();
+
+  expect(await screen.findByText('View linked transfer')).toBeVisible();
+  await fireEvent(screen.getByRole('switch', { name: 'Link transfer' }), 'valueChange', false);
+  await user.press(screen.getByRole('button', { name: 'Save changes' }));
+  expect(screen.queryByText('View linked transfer')).toBeNull();
+
+  await act(() => router.push('/transaction/card-in'));
+  expect(await screen.findByText('+$650.00')).toBeVisible();
+  expect(screen.queryByText('View linked transfer')).toBeNull();
+  await fireEvent(screen.getByRole('switch', { name: 'Link transfer' }), 'valueChange', true);
+  await user.press(screen.getByRole('button', { name: 'Save changes' }));
+  await user.press(screen.getByText('View linked transfer'));
+  expect(screen).toHavePathname('/transaction/card-out');
+  expect(await screen.findByText('View linked transfer')).toBeVisible();
 });
