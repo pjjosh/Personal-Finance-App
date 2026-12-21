@@ -3,12 +3,29 @@ import { act, fireEvent, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
+import { completeLink, createLinkToken, openSandboxLink } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
+import { getSandboxAccounts } from '../src/repositories/sandbox-accounts';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('../src/features/connect/link-service', () => ({
+  completeLink: jest.fn(),
+  createLinkToken: jest.fn(),
+  openSandboxLink: jest.fn(),
+  SandboxUnavailableError: class extends Error {},
+}));
+jest.mock('../src/repositories/sandbox-accounts', () => ({
+  ...jest.requireActual('../src/repositories/sandbox-accounts'),
+  getSandboxAccounts: jest.fn(),
+}));
 
 jest.mock('../src/lib/supabase', () => ({
   authCallbackUrl: 'personalfinance://auth-callback',
   supabase: {
     auth: {
+      getSession: jest.fn(),
       onAuthStateChange: jest.fn(),
       startAutoRefresh: jest.fn(),
       stopAutoRefresh: jest.fn(),
@@ -31,10 +48,46 @@ let emitAuth: (event: AuthChangeEvent, session: Session | null) => void;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(auth.getSession).mockResolvedValue({ data: { session }, error: null });
+  jest.mocked(getSandboxAccounts).mockResolvedValue([]);
   jest.mocked(auth.onAuthStateChange).mockImplementation((callback) => {
     emitAuth = callback;
     return { data: { subscription: { id: 'test', callback, unsubscribe: jest.fn() } } };
   });
+});
+
+test('protects the Sandbox connect route when signed out', async () => {
+  await renderRouter('./app', { initialUrl: '/connect' });
+  await act(() => emitAuth('INITIAL_SESSION', null));
+  expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
+  expect(createLinkToken).not.toHaveBeenCalled();
+});
+
+test('links from Accounts, retries discovery, and reloads the discovered accounts on return', async () => {
+  jest.mocked(createLinkToken).mockResolvedValue({ attemptId: 'sandbox-attempt', linkToken: 'test-link-token' });
+  jest.mocked(openSandboxLink).mockResolvedValue('test-public-token');
+  jest.mocked(completeLink).mockRejectedValueOnce(new Error('Discovery unavailable')).mockResolvedValue('ready');
+  jest.mocked(getSandboxAccounts).mockResolvedValueOnce([]).mockResolvedValue([
+    { id: 'checking', name: 'Sandbox Checking', institution: 'First Platypus Bank', balanceMinor: '1234', currency: 'USD' },
+    { id: 'card', name: 'Sandbox Credit Card', institution: 'First Platypus Bank', balanceMinor: '-4567', currency: 'USD' },
+  ]);
+
+  await renderRouter('./app', { initialUrl: '/accounts' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const user = userEvent.setup();
+  expect(await screen.findByText('No Sandbox accounts connected.')).toBeVisible();
+  await user.press(screen.getByText('Connect Sandbox institution'));
+  await user.press(await screen.findByRole('button', { name: 'Open Plaid Link' }));
+  expect(await screen.findByText('Could not finish loading your accounts. Try again to resume the connection.')).toBeVisible();
+  await user.press(screen.getByRole('button', { name: 'Retry account discovery' }));
+
+  expect(await screen.findByText('Sandbox Checking')).toBeVisible();
+  expect(screen.getByText('Sandbox Credit Card')).toBeVisible();
+  expect(screen.getByText('-$45.67')).toBeVisible();
+  expect(screen.getByText('Sample net worth')).toBeVisible();
+  expect(openSandboxLink).toHaveBeenCalledTimes(1);
+  expect(completeLink).toHaveBeenCalledTimes(2);
+  expect(completeLink).toHaveBeenLastCalledWith({ attemptId: 'sandbox-attempt', publicToken: 'test-public-token' });
 });
 
 test('opens on Home and switches screens using the five tabs', async () => {

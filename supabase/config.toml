@@ -27,3 +27,9 @@ additional_redirect_urls = ["personalfinance://auth-callback"]
 [local_smtp]
 enabled = true
 port = 54324
+
+[functions.create-link-token]
+verify_jwt = true
+
+[functions.exchange-public-token]
+verify_jwt = true
