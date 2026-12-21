@@ -33,3 +33,11 @@ verify_jwt = true
 
 [functions.exchange-public-token]
 verify_jwt = true
+
+# Plaid signs the raw request body. The worker uses a short-lived, single-use
+# dispatch ticket from Postgres. Neither accepts a mobile JWT as authorization.
+[functions.plaid-webhook]
+verify_jwt = false
+
+[functions.sync-transactions]
+verify_jwt = false

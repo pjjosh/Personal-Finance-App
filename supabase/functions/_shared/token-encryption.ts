@@ -11,7 +11,7 @@ function encode(value: Uint8Array) {
 }
 
 export async function loadItemKey() {
-  let bytes: Uint8Array;
+  let bytes: ReturnType<typeof decode>;
   try {
     bytes = decode(secret("PLAID_ITEM_ENCRYPTION_KEY"));
   } catch {

@@ -1,6 +1,6 @@
 # Personal Finance App
 
-A private iPhone app for tracking accounts and net worth. After owner sign-in, the five tabs show fictional Chase, Fidelity, and Charles Schwab activity. Transaction edits update the sample screens for the current session. The Accounts tab can also discover accounts at a Plaid Sandbox institution.
+A private iPhone app for tracking accounts and net worth. After owner sign-in, the five tabs show fictional Chase, Fidelity, and Charles Schwab activity. Transaction edits update the sample screens for the current session. The Accounts tab can also discover accounts at a Plaid Sandbox institution. Supabase imports the linked Sandbox transactions in the background. The Transactions tab still shows sample data.
 
 ## Run Supabase locally
 
@@ -42,6 +42,41 @@ After sign-in, open a sample account from **Home** or a category from **Budget**
 3. From the repository root, run `npx --yes supabase@3.5.0 start` to start the local stack, including the Edge Functions. If the stack was already running when you edited `supabase/functions/.env`, run `npx --yes supabase@3.5.0 stop` first to reload the server secrets on startup. The default stop command preserves local data. Rebuild the iOS app with `npx expo run:ios` from `mobile/` so the native Plaid Link SDK is included.
 4. Sign in and open **Accounts → Connect Sandbox institution → Open Plaid Link**. Choose **First Platypus Bank** and use Plaid's test username `user_good` and password `pass_good`. After Link closes, check **Sandbox connections** for the discovered accounts and balances. Relaunch the app and open **Accounts** again to verify that the discovered records reload from Supabase. This flow uses a non-OAuth Sandbox institution and initial account discovery.
 
+## Synchronize Sandbox transactions
+
+The local stack runs the transaction worker once a minute when work is pending. Account discovery queues the initial import. The migration also queues previously discovered Items. After upgrading, restart the stack to load the new routes and apply pending migrations with `npx --yes supabase@3.5.0 migration up --local`. Keep the existing encryption key. No relink or database reset is needed.
+
+The first import works without a webhook URL. If Plaid has no history ready yet, the first successful run can have zero rows and no cursor. Configure webhooks for subsequent updates or manually queue another run when testing locally.
+
+### Receive Sandbox webhooks
+
+1. Set up a public HTTPS callback that forwards only `POST /functions/v1/plaid-webhook` to `http://127.0.0.1:54321/functions/v1/plaid-webhook`. Preserve the exact request bytes and the `Plaid-Verification` header. Keep the other Supabase routes private and disable request recording on the tunnel.
+2. In `supabase/functions/.env`, set `PLAID_WEBHOOK_URL=https://your-host.example/functions/v1/plaid-webhook` using your actual host. Do not put credentials or query parameters in the URL.
+3. Reload the functions with `npx --yes supabase@3.5.0 stop` followed by `npx --yes supabase@3.5.0 start` from the project root.
+4. In local Studio's SQL editor, run `select private.queue_sandbox_sync();` to register the URL for existing Items and fetch updates. Repeat after changing the URL. Newly linked Items use the configured URL automatically.
+5. Keep the stack and HTTPS callback running. After a Sandbox transaction update, check for a new `last_webhook_at` and a successful run with reason `webhook`. Only signed Sandbox `TRANSACTIONS / SYNC_UPDATES_AVAILABLE` events request work. Other events, including webhook registration acknowledgements, do not trigger an import.
+
+### Check and retry a sync
+
+Use the local Studio SQL editor as an administrator. These queries omit credentials, transaction details and cursor values.
+
+```sql
+select transactions_initialized, transactions_cursor is not null as has_cursor,
+       registered_webhook is not null as callback_registered,
+       last_transactions_sync_at, last_webhook_at, sync_requested, last_error_code
+from private.plaid_items;
+
+select reason, status, started_at, finished_at, pages, added, modified, removed, error_code
+from private.sync_runs order by started_at desc limit 10;
+
+select count(*) as transactions, count(*) filter (where removed_at is not null) as removed
+from public.transactions where provider = 'plaid_sandbox';
+```
+
+Run `select private.queue_sandbox_sync();` to request another import. With no new data, the next run should report zero changes. A failed batch leaves the cursor and ledger intact. Retries back off from one minute to 64 minutes. For `token_unavailable`, check the original encryption key. For `lease_expired`, check that the local functions are running. For `write_failed`, verify the Item's account mappings. For `invalid_data`, check the provider adapter against sanitized fixtures. Never paste tokens or raw Plaid responses into logs.
+
+The worker uses a single-use dispatch ticket from Postgres. The scheduled job targets the local Docker gateway at `http://kong:8000/functions/v1/sync-transactions`. A hosted development stack would need its own worker URL in the cron job. No daily account polling is enabled.
+
 ## Run the checks
 
 From `mobile/` after `npm ci`:
@@ -62,7 +97,12 @@ npx --yes supabase@3.5.0 test db
 
 A local reset removes local rows, including the test owner. Create the owner again afterward. CI runs the mobile and database checks on pushes to `main` and on pull requests.
 
-Run the Edge Function linking test with `deno test --allow-env supabase/functions/_shared/linking.test.ts`. It uses simulated Plaid and Supabase responses.
+Run the Edge Function checks from the repository root with Deno 2. The tests use simulated Plaid and Supabase responses and a generated webhook signing key.
+
+```sh
+deno check supabase/functions/*/index.ts
+deno test --allow-env supabase/functions/_shared/*.test.ts
+```
 
 When finished with local Supabase, run `npx --yes supabase@3.5.0 stop`.
 

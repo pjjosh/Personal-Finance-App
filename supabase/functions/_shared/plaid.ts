@@ -12,9 +12,22 @@ const maxBigInt = 9_223_372_036_854_775_807n;
 const minBigInt = -9_223_372_036_854_775_808n;
 
 export class PlaidError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly paginationChanged = false) {
     super("Plaid request failed");
   }
+}
+
+export function webhookUrl(): string | undefined {
+  const value = Deno.env.get("PLAID_WEBHOOK_URL")?.trim();
+  if (!value) return undefined;
+  const url = new URL(value);
+  if (
+    url.protocol !== "https:" || url.username || url.password || url.hash ||
+    url.search
+  ) {
+    throw new RequestError(503, "invalid_webhook_url");
+  }
+  return url.href;
 }
 
 export function plaidSandbox() {
@@ -41,7 +54,10 @@ export function plaidSandbox() {
       ) {
         throw new RequestError(503, "sandbox_credentials_rejected");
       }
-      throw new PlaidError(response.status);
+      throw new PlaidError(
+        response.status,
+        error?.error_code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+      );
     }
     return object(parsePlaidJson(await response.text()));
   }
@@ -54,11 +70,31 @@ export function plaidSandbox() {
         language: "en",
         country_codes: ["US"],
         products: ["transactions"],
+        webhook: webhookUrl(),
       });
       return {
         linkToken: requiredString(result.link_token),
         expiration: requiredString(result.expiration),
       };
+    },
+    async verificationKey(keyId: string) {
+      const result = await request("/webhook_verification_key/get", {
+        key_id: keyId,
+      });
+      return object(result.key);
+    },
+    async registerWebhook(accessToken: string, webhook: string) {
+      await request("/item/webhook/update", {
+        access_token: accessToken,
+        webhook,
+      });
+    },
+    async transactionPage(accessToken: string, cursor: string | null) {
+      return await request("/transactions/sync", {
+        access_token: accessToken,
+        cursor: cursor ?? undefined,
+        count: 500,
+      });
     },
     async exchangePublicToken(publicToken: string) {
       const result = await request("/item/public_token/exchange", {
@@ -93,7 +129,8 @@ function parsePlaidJson(json: string): unknown {
     json,
     (key: string, value: unknown, context?: { source: string }) => {
       if (
-        (key === "current" || key === "available") && typeof value === "number"
+        (key === "current" || key === "available" || key === "amount") &&
+        typeof value === "number"
       ) {
         return requiredString(context?.source);
       }
@@ -106,33 +143,45 @@ function optionalString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function minorUnits(
+export function minorUnits(
   value: unknown,
   digits: number,
   negate = false,
+  exact = false,
 ): string | null {
   if (value === null || value === undefined) return null;
   const decimal = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(
     requiredString(value),
   );
-  if (!decimal) throw new Error("Invalid Plaid balance");
+  if (!decimal) throw new Error("Invalid Plaid amount");
   const [, negative, whole, fraction = "", exponent = "0"] = decimal;
   const shift = Number(exponent) - fraction.length + digits;
   if (!Number.isSafeInteger(shift) || Math.abs(shift) > 400) {
-    throw new Error("Unsupported Plaid balance");
+    throw new Error("Unsupported Plaid amount");
   }
   let magnitude = BigInt(whole + fraction);
   if (shift >= 0) {
     magnitude *= 10n ** BigInt(shift);
   } else {
     const divisor = 10n ** BigInt(-shift);
+    if (exact && magnitude % divisor !== 0n) {
+      throw new Error("Fractional minor units");
+    }
     magnitude = (magnitude + divisor / 2n) / divisor;
   }
   const balance = Boolean(negative) !== negate ? -magnitude : magnitude;
   if (balance > maxBigInt || balance < minBigInt) {
-    throw new Error("Plaid balance out of range");
+    throw new Error("Plaid amount out of range");
   }
   return balance.toString();
+}
+
+export function currencyDigits(currency: string): number {
+  if (!supportedCurrencies.has(currency)) {
+    throw new Error("Unsupported currency");
+  }
+  return new Intl.NumberFormat("en-US", { style: "currency", currency })
+    .resolvedOptions().maximumFractionDigits!;
 }
 
 function normalizeAccounts(accounts: unknown) {
@@ -145,13 +194,7 @@ function normalizeAccounts(accounts: unknown) {
     const currencyCode = currency && supportedCurrencies.has(currency)
       ? currency
       : null;
-    const digits = currencyCode
-      ? new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: currencyCode,
-      })
-        .resolvedOptions().maximumFractionDigits!
-      : 0;
+    const digits = currencyCode ? currencyDigits(currencyCode) : 0;
     const asOf = optionalString(balances.last_updated_datetime);
 
     return {

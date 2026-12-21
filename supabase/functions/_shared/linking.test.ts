@@ -13,6 +13,7 @@ Deno.test("Link checkpoints the encrypted Item before discovery and resumes afte
     SUPABASE_PUBLISHABLE_KEYS: '{"default":"client-test-key"}',
     SUPABASE_SECRET_KEYS: '{"default":"sb_secret_test"}',
     PLAID_CLIENT_ID: "test-client",
+    PLAID_WEBHOOK_URL: "https://example.test/functions/v1/plaid-webhook",
     PLAID_SECRET: "test-secret",
     PLAID_ITEM_ENCRYPTION_KEY: btoa("a".repeat(32)),
   };
@@ -101,6 +102,7 @@ Deno.test("Link checkpoints the encrypted Item before discovery and resumes afte
           case "/link/token/create":
             equal(body.user.client_user_id, userId);
             deepStrictEqual(body.products, ["transactions"]);
+            equal(body.webhook, env.PLAID_WEBHOOK_URL);
             if (rejectCredentials) {
               return Response.json({
                 error_code: "INVALID_API_KEYS",
