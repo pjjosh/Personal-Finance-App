@@ -15,9 +15,9 @@ export async function loadItemKey() {
   try {
     bytes = decode(secret("PLAID_ITEM_ENCRYPTION_KEY"));
   } catch {
-    throw new RequestError(503, "sandbox_unavailable");
+    throw new RequestError(503, "connection_unavailable");
   }
-  if (bytes.length !== 32) throw new RequestError(503, "sandbox_unavailable");
+  if (bytes.length !== 32) throw new RequestError(503, "connection_unavailable");
   return await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, [
     "encrypt",
     "decrypt",

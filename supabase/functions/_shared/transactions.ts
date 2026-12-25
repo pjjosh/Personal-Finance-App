@@ -3,7 +3,7 @@ import {
   currencyDigits,
   minorUnits,
   PlaidError,
-  type plaidSandbox,
+  type plaidClient,
 } from "./plaid.ts";
 
 type TransactionKey = {
@@ -101,7 +101,7 @@ export class InvalidData extends Error {}
 export class PaginationError extends Error {}
 
 export async function readChanges(
-  plaid: ReturnType<typeof plaidSandbox>,
+  plaid: ReturnType<typeof plaidClient>,
   accessToken: string,
   start: string | null,
 ) {

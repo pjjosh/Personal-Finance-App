@@ -1,209 +1,292 @@
 import { deepStrictEqual, equal, rejects } from "node:assert/strict";
-import { handler as createLinkToken } from "../create-link-token/index.ts";
-import { handler as exchangePublicToken } from "../exchange-public-token/index.ts";
+import { handler as create } from "../create-link-token/index.ts";
+import { handler as retired } from "../exchange-public-token/index.ts";
+import { handler as worker } from "../sync-transactions/index.ts";
 import { loadItemKey, openToken, sealToken } from "./token-encryption.ts";
+import { context, linkDigest } from "./hosted-link.ts";
+import { plaidClient } from "./plaid.ts";
 
-const userId = "00000000-0000-0000-0000-000000000011";
-const attemptId = "00000000-0000-0000-0000-000000000012";
-const publicToken = "public-sandbox-example";
+const user = "00000000-0000-0000-0000-000000000011";
+const id = "00000000-0000-0000-0000-000000000012";
+const url = "https://secure.plaid.com/hl/example";
+const base = "https://project.supabase.co";
+const post = (body: object, auth = true) =>
+  new Request("https://edge.test", {
+    method: "POST",
+    headers: auth ? { Authorization: "Bearer owner.test.jwt" } : {},
+    body: JSON.stringify(body),
+  });
+const run = () => worker(post({ kind: "link", ticket: id }, false));
 
-Deno.test("Link checkpoints the encrypted Item before discovery and resumes after a failure", async () => {
+async function setup(test: () => Promise<void>) {
   const env = {
-    SUPABASE_URL: "https://supabase.test",
-    SUPABASE_PUBLISHABLE_KEYS: '{"default":"client-test-key"}',
-    SUPABASE_SECRET_KEYS: '{"default":"sb_secret_test"}',
-    PLAID_CLIENT_ID: "test-client",
-    PLAID_WEBHOOK_URL: "https://example.test/functions/v1/plaid-webhook",
-    PLAID_SECRET: "test-secret",
-    PLAID_ITEM_ENCRYPTION_KEY: btoa("a".repeat(32)),
+    PLAID_ENV: "sandbox",
+    PLAID_PRODUCTION_LINKING_ENABLED: "false",
+    PLAID_OWNER_ID: user,
+    PLAID_CLIENT_ID: "fake",
+    PLAID_SECRET: "fake",
+    PLAID_WEBHOOK_URL: base + "/functions/v1/plaid-webhook",
+    PLAID_ITEM_ENCRYPTION_KEY: btoa("k".repeat(32)),
+    SUPABASE_URL: base,
+    SUPABASE_PUBLISHABLE_KEYS: '{"default":"client"}',
+    SUPABASE_SECRET_KEYS: '{"default":"sb_secret_mock"}',
   };
-  const oldEnv = Object.keys(env).map((name) =>
-    [name, Deno.env.get(name)] as const
-  );
-  const originalFetch = globalThis.fetch;
-  let checkpoint: string | undefined;
-  let exchanges = 0;
-  let discoveryCalls = 0;
-  let ready = false;
-  let rejectCredentials = false;
-  let failedAssertion: unknown;
-  const request = (body: object, bearer = "owner.test.jwt") =>
-    new Request("https://functions.test", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${bearer}` },
-      body: JSON.stringify(body),
-    });
-
+  const old = Object.keys(env).map((k) => [k, Deno.env.get(k)] as const);
+  const fetch = globalThis.fetch;
   try {
-    for (const [name, value] of Object.entries(env)) Deno.env.set(name, value);
-    const respond = (
-      input: string | URL | Request,
-      init?: RequestInit,
-    ): Response => {
-      try {
-        const url = new URL(String(input));
-        const headers = new Headers(init?.headers);
-        const body = init?.body ? JSON.parse(String(init.body)) : {};
-        if (url.pathname === "/auth/v1/user") {
-          equal(headers.get("apikey"), "client-test-key");
-          equal(headers.get("Authorization"), "Bearer owner.test.jwt");
-          return Response.json({ id: userId, role: "authenticated" });
-        }
-        if (url.hostname === "supabase.test") {
-          equal(headers.get("apikey"), "sb_secret_test");
-          equal(headers.get("Authorization"), null);
-          equal(body.p_user_id, userId);
-          switch (url.pathname) {
-            case "/rest/v1/rpc/create_plaid_link_attempt":
-              equal(body.p_expires_at, "2026-12-12T00:00:00Z");
-              return Response.json(attemptId);
-            case "/rest/v1/rpc/claim_plaid_link_attempt":
-              equal(body.p_has_token, !checkpoint);
-              return Response.json(
-                ready ? { status: "ready" } : checkpoint
-                  ? {
-                    status: "discover",
-                    item_id: "item-test",
-                    ciphertext: checkpoint,
-                  }
-                  : { status: "exchange" },
-              );
-            case "/rest/v1/rpc/save_plaid_link_item":
-              equal(body.p_item_id, "item-test");
-              equal(body.p_ciphertext.startsWith("v1."), true);
-              equal(body.p_ciphertext.includes("access-sandbox-test"), false);
-              checkpoint = body.p_ciphertext;
-              return new Response(null, { status: 204 });
-            case "/rest/v1/rpc/finish_plaid_account_discovery":
-              equal(body.p_institution_id, "ins_test");
-              equal(body.p_institution_name, "Sandbox bank");
-              deepStrictEqual(
-                body.p_accounts.map((account: Record<string, unknown>) => [
-                  account.name,
-                  account.current_balance_minor,
-                  account.available_balance_minor,
-                  account.currency_code,
-                ]),
-                [
-                  ["Checking", "9007199254740993", "101", "USD"],
-                  ["Card", "-543", null, "USD"],
-                  ["Other", null, null, null],
-                ],
-              );
-              ready = true;
-              return new Response(null, { status: 204 });
-            default:
-              throw new Error("Unexpected database call");
-          }
-        }
-        equal(url.hostname, "sandbox.plaid.com");
-        equal(headers.get("PLAID-SECRET"), "test-secret");
-        switch (url.pathname) {
-          case "/link/token/create":
-            equal(body.user.client_user_id, userId);
-            deepStrictEqual(body.products, ["transactions"]);
-            equal(body.webhook, env.PLAID_WEBHOOK_URL);
-            if (rejectCredentials) {
-              return Response.json({
-                error_code: "INVALID_API_KEYS",
-                error_message: "Provider details stay server-side",
-              }, { status: 400 });
-            }
-            return Response.json({
-              link_token: "link-sandbox-test",
-              expiration: "2026-12-12T00:00:00Z",
-            });
-          case "/item/public_token/exchange":
-            exchanges++;
-            deepStrictEqual(body, { public_token: publicToken });
-            return Response.json({
-              access_token: "access-sandbox-test",
-              item_id: "item-test",
-            });
-          case "/accounts/get":
-            if (!checkpoint) {
-              throw new Error(
-                "Discovery must start from an encrypted checkpoint",
-              );
-            }
-            equal(body.access_token, "access-sandbox-test");
-            if (++discoveryCalls === 1) {
-              return Response.json({ secret_detail: "provider payload" }, {
-                status: 500,
-              });
-            }
-            return new Response(
-              `{"item":{"institution_id":"ins_test"},"accounts":[
-              {"account_id":"a","name":"Checking","type":"depository",
-                "balances":{"current":90071992547409.93,"available":1.005,"iso_currency_code":"USD"}},
-              {"account_id":"b","name":"Card","type":"credit",
-                "balances":{"current":5.43,"available":null,"iso_currency_code":"USD"}},
-              {"account_id":"c","name":"Other","type":"other",
-                "balances":{"current":5.43,"unofficial_currency_code":"POINTS"}}
-            ]}`,
-            );
-          case "/institutions/get_by_id":
-            equal(body.institution_id, "ins_test");
-            return Response.json({ institution: { name: "Sandbox bank" } });
-          default:
-            throw new Error("Unexpected Plaid call");
-        }
-      } catch (error) {
-        failedAssertion = error;
-        throw error;
-      }
-    };
-    globalThis.fetch = (input, init) =>
-      Promise.resolve().then(() => respond(input, init));
-
-    equal((await createLinkToken(request({}, "client-test-key"))).status, 401);
-    deepStrictEqual(
-      await (await createLinkToken(request({ user_id: "spoofed" }))).json(),
-      {
-        attemptId,
-        linkToken: "link-sandbox-test",
-      },
-    );
-    const invalid = await exchangePublicToken(
-      request({ attemptId, publicToken: "public-production-example" }),
-    );
-    equal(invalid.status, 400);
-
-    const failed = await exchangePublicToken(
-      request({ attemptId, publicToken }),
-    );
-    equal(failed.status, 503);
-    deepStrictEqual(await failed.json(), { code: "connection_unavailable" });
-    deepStrictEqual(
-      await (await exchangePublicToken(request({ attemptId }))).json(),
-      { status: "ready" },
-    );
-    deepStrictEqual(
-      await (await exchangePublicToken(request({ attemptId }))).json(),
-      { status: "ready" },
-    );
-    equal(exchanges, 1);
-    equal(discoveryCalls, 2);
-    equal(failedAssertion, undefined);
-
-    rejectCredentials = true;
-    const rejected = await createLinkToken(request({}));
-    equal(rejected.status, 503);
-    deepStrictEqual(await rejected.json(), {
-      code: "sandbox_credentials_rejected",
-    });
-
-    const key = await loadItemKey();
-    const first = await sealToken(key, "test-token", userId, "item");
-    const second = await sealToken(key, "test-token", userId, "item");
-    equal(first === second, false);
-    equal(await openToken(key, first, userId, "item"), "test-token");
-    await rejects(openToken(key, first, userId, "different-item"));
+    for (const [k, v] of Object.entries(env)) Deno.env.set(k, v);
+    await test();
   } finally {
-    globalThis.fetch = originalFetch;
-    for (const [name, value] of oldEnv) {
-      if (value === undefined) Deno.env.delete(name);
-      else Deno.env.set(name, value);
+    globalThis.fetch = fetch;
+    for (const [k, v] of old) {
+      if (v === undefined) Deno.env.delete(k);
+      else Deno.env.set(k, v);
     }
   }
-});
+}
+
+Deno.test("Hosted Link recovers a lost webhook, seals the Item and retries discovery without a second exchange", () =>
+  setup(async () => {
+    const key = await loadItemKey();
+    let encrypted = "",
+      checkpoint = "",
+      exchanges = 0,
+      discovery = 0,
+      finishes = 0;
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const body = JSON.parse(String((init as RequestInit)?.body ?? "{}"));
+      const headers = new Headers((init as RequestInit)?.headers);
+      if (path.startsWith("/rest/")) {
+        equal(headers.get("apikey"), "sb_secret_mock");
+      }
+      switch (path.split("/").pop()) {
+        case "user":
+          equal(headers.get("apikey"), "client");
+          return Response.json({ id: user, role: "authenticated" });
+        case "reserve_hosted_link":
+          equal(body.p_user_id, user);
+          equal(body.p_target, null);
+          return Response.json({ id });
+        case "create":
+          deepStrictEqual(body.hosted_link, {
+            url_lifetime_seconds: 900,
+            is_mobile_app: false,
+          });
+          deepStrictEqual(body.products, ["transactions"]);
+          equal(body.redirect_uri, undefined);
+          return Response.json({
+            hosted_link_url: url,
+            link_token: "link-sandbox-test",
+            expiration: "test",
+          });
+        case "publish_hosted_link":
+          equal(body.p_digest, await linkDigest("link-sandbox-test"));
+          encrypted = body.p_ciphertext;
+          equal(
+            await openToken(key, encrypted, user, context(id)),
+            "link-sandbox-test",
+          );
+          await rejects(openToken(key, encrypted, user, id));
+          return Response.json(null);
+        case "claim_hosted_job":
+          return Response.json({
+            user_id: user,
+            id,
+            lease: id,
+            update: false,
+            ...(checkpoint
+              ? { item_id: "item", ciphertext: checkpoint, institution: "bank" }
+              : { encrypted_link: encrypted }),
+          });
+        case "begin_hosted_exchange":
+          equal(body.p_institution, "bank");
+          return Response.json(true);
+        case "exchange":
+          exchanges++;
+          equal(body.public_token, "public-sandbox-test");
+          return Response.json({
+            item_id: "item",
+            access_token: "access-sandbox-test",
+          });
+        case "checkpoint_hosted_item":
+          checkpoint = body.p_ciphertext;
+          equal(
+            await openToken(key, checkpoint, user, "item"),
+            "access-sandbox-test",
+          );
+          await rejects(openToken(key, checkpoint, id, "item"));
+          return Response.json(null);
+        case "get":
+          if (path === "/link/token/get") {
+            equal(body.link_token, "link-sandbox-test");
+            return Response.json({
+              link_token: body.link_token,
+              link_sessions: [{
+                finished_at: "now",
+                results: {
+                  item_add_results: [{
+                    public_token: "public-sandbox-test",
+                    institution: { institution_id: "bank" },
+                  }],
+                },
+              }],
+            });
+          }
+          equal(body.access_token, "access-sandbox-test");
+          if (++discovery === 1) return new Response(null, { status: 500 });
+          return new Response(
+            '{"item":{"institution_id":"bank"},"accounts":[{"account_id":"acc","name":"Card","type":"credit","balances":{"iso_currency_code":"USD","current":90071992547409.93}}]}',
+          );
+        case "get_by_id":
+          return Response.json({ institution: { name: "Bank" } });
+        case "finish_hosted_job":
+          equal(body.p_result, "ready");
+          equal(body.p_accounts[0].current_balance_minor, "-9007199254740993");
+          finishes++;
+          return Response.json(null);
+        default:
+          throw Error("Unexpected API");
+      }
+    };
+    equal((await create(post({}, false))).status, 401);
+    equal((await retired(post({ publicToken: "test" }))).status, 410);
+    const response = await create(
+      post({ action: "connect", confirm: "sandbox" }),
+    );
+    deepStrictEqual(await response.json(), { id, url });
+    equal((await run()).status, 503);
+    equal((await run()).status, 200);
+    equal(exchanges, 1);
+    equal(finishes, 1);
+  }));
+
+Deno.test("Production owner, activation, project and confirmation gates. Update mode needs no new exchange", () =>
+  setup(async () => {
+    Deno.env.set("PLAID_ENV", "production");
+    Deno.env.set("PLAID_OWNER_ID", id);
+    let creates = 0, ready = false, encrypted = "";
+    const key = await loadItemKey();
+    const ciphertext = await sealToken(
+      key,
+      "access-production-test",
+      user,
+      "existing",
+    );
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      const body = JSON.parse(String((init as RequestInit)?.body ?? "{}"));
+      switch (path.split("/").pop()) {
+        case "user":
+          return Response.json({ id: user, role: "authenticated" });
+        case "reserve_hosted_link":
+          if (!body.p_target) return Response.json(null);
+          equal(body.p_target, id);
+          return Response.json({ id, item_id: "existing", ciphertext });
+        case "create":
+          creates++;
+          equal(body.access_token, "access-production-test");
+          equal(body.products, undefined);
+          return Response.json({
+            link_token: "link-production-repair",
+            hosted_link_url: url,
+            expiration: "later",
+          });
+        case "publish_hosted_link":
+          encrypted = body.p_ciphertext;
+          return Response.json(null);
+        case "claim_hosted_job":
+          return Response.json({
+            id,
+            user_id: user,
+            update: true,
+            lease: id,
+            item_id: "existing",
+            ciphertext,
+            encrypted_link: encrypted,
+            session_id: "repair",
+            outcome: "success",
+          });
+        case "get":
+          if (path === "/link/token/get") {
+            return Response.json({
+              link_token: body.link_token,
+              link_sessions: [
+                { finished_at: "now", link_session_id: "repair", results: {} },
+              ],
+            });
+          }
+          equal(body.access_token, "access-production-test");
+          return Response.json({
+            item: { institution_id: "ins_56" },
+            accounts: [{
+              account_id: "1",
+              type: "credit",
+              name: "Card",
+              balances: {},
+            }],
+          });
+        case "get_by_id":
+          return Response.json({ institution: { name: "Chase" } });
+        case "finish_hosted_job":
+          ready = body.p_result === "ready";
+          return Response.json(null);
+        default:
+          throw Error("Unexpected request");
+      }
+    };
+    const connect = () =>
+      create(post({ action: "connect", confirm: "production" }));
+    equal((await connect()).status, 403);
+    Deno.env.set("PLAID_OWNER_ID", user);
+    equal((await connect()).status, 409);
+    Deno.env.set("PLAID_PRODUCTION_LINKING_ENABLED", "true");
+    equal(
+      (await create(post({ action: "connect", confirm: "sandbox" }))).status,
+      409,
+    );
+    equal((await connect()).status, 409);
+    Deno.env.set("PLAID_WEBHOOK_URL", "https://other.test/");
+    equal((await connect()).status, 503);
+    Deno.env.set("PLAID_WEBHOOK_URL", base + "/functions/v1/plaid-webhook");
+    Deno.env.set("PLAID_PRODUCTION_LINKING_ENABLED", "false");
+    equal(
+      (await create(
+        post({ action: "reauth", itemId: id, confirm: "production" }),
+      )).status,
+      200,
+    );
+    equal((await run()).status, 200);
+    equal(ready, true);
+    equal(creates, 1);
+  }));
+
+Deno.test("Reject ambiguous results and wait for matching completion", () =>
+  setup(async () => {
+    const token = "link-sandbox-id";
+    const session = (sessions: object[], update = false) => {
+      globalThis.fetch = () =>
+        Promise.resolve(
+          Response.json({ link_token: token, link_sessions: sessions }),
+        );
+      return plaidClient().session(token, "session", null, update);
+    };
+    const s = { link_session_id: "session", finished_at: "now" };
+    equal((await session([])).state, "waiting");
+    equal(
+      (await session([{ ...s, link_session_id: "wrong" }])).state,
+      "waiting",
+    );
+    equal((await session([{ ...s, exit: {} }])).state, "exited");
+    equal((await session([s, s])).state, "review");
+    equal(
+      (await session([{ ...s, results: { item_add_results: [{}, {}] } }]))
+        .state,
+      "review",
+    );
+    equal(
+      (await session([{ ...s, events: [{ event_name: "HANDOFF" }] }], true))
+        .state,
+      "updated",
+    );
+  }));

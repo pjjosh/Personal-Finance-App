@@ -145,7 +145,7 @@ The system has four major layers:
 
 ## Financial data
 
-* Plaid Link
+* Plaid Hosted Link
 * Plaid Transactions
 * Plaid Investments
 * Plaid webhooks
@@ -179,12 +179,16 @@ finance-app/
 │   │
 │   └── package.json
 │
+├── scripts/
+│   ├── link.mjs
+│   └── install-iphone.mjs
+│
 ├── supabase/
 │   ├── migrations/
 │   ├── functions/
 │   │   ├── _shared/
 │   │   ├── create-link-token/
-│   │   ├── exchange-public-token/
+│   │   ├── exchange-public-token/  (retired, returns 410)
 │   │   ├── plaid-webhook/
 │   │   ├── sync-transactions/
 │   │   ├── sync-investments/
@@ -666,40 +670,21 @@ database credentials
 
 # 16. Connecting an Institution
 
-Flow:
+The Mac utility uses a Supabase owner session and opens a short-lived Plaid Hosted Link in the default browser. Plaid handles OAuth. The iPhone uses the status action and reads authorized financial data from Supabase. Neither client receives the Item access token.
 
 ```text
-iPhone
-  |
-  | request Link token
-  v
-Supabase Edge Function
-  |
-  v
-Plaid
-  |
-  | link_token
-  v
-iPhone
-  |
-  | Plaid Link
-  v
-User authenticates with institution
-  |
-  | public_token
-  v
-Edge Function
-  |
-  | exchange token
-  v
-Plaid
-  |
-  | access_token
-  v
-encrypted server-side storage
+Mac utility → Supabase Auth → create-link-token → Plaid Hosted Link URL
+Desktop browser → Plaid → institution OAuth → Plaid completion
+Plaid → signed SESSION_FINISHED → plaid-webhook → private session
+Cron → single-use worker ticket → /link/token/get → server exchange
+Encrypted Item checkpoint → account discovery → transaction queue
 ```
 
-The permanent Plaid access token never reaches the mobile application.
+The server chooses the environment and requires explicit mode confirmation. Production requires the configured owner, exact hosted webhook and worker URLs, an explicit new-link switch and an available live reservation. The only approved implementation target for eventual activation is one Chase Item. Actual activation requires owner approval after Sandbox validation.
+
+One open session per user and environment serializes authorization. The server matches the verified webhook by link-token digest and validates the finished session with Plaid. A minute worker also polls while awaiting completion. Multiple results, uncertain exchanges and conflicting state fail closed. Before exchange, the database checks for an existing institution and reserves the claim. Account discovery independently checks the institution. Once the encrypted Item is committed, retries perform discovery only.
+
+Update mode binds the session to an existing owner and environment scoped Item. It uses the original encrypted credential without requesting new products or exchanging tokens. Successful reauthentication refreshes provider-owned account data, preserves user edits and requeues the original transaction cursor.
 
 ---
 
@@ -735,6 +720,8 @@ last_webhook_at
 
 last_error_code
 ```
+
+In Iteration 5.1, `private.hosted_links` tracks reservations, expiring one-use tickets, worker leases, session outcomes and a temporary AES-GCM encrypted Link token bound to the user, environment and attempt. The worker clears it after use or expiry. Hosted URLs, public tokens, bank credentials and webhook payloads are never persisted by the application. The Item token remains encrypted under the existing user and Item binding.
 
 The `private` schema must not be exposed through Supabase's client Data API.
 
@@ -799,7 +786,7 @@ The cursor must only be committed after transaction writes succeed.
 
 # 20. Webhook Flow
 
-Plaid webhooks are the primary signal that new data exists.
+Plaid webhooks are the primary signal that new data exists. The Edge Function verifies the signature, freshness, exact body digest and environment. LINK events record the first completion for the waiting session. Transaction events coalesce into one pending request per Item. An Item login error pauses imports, a consent warning flags the connection, and login repair resumes imports. Both workers run on hosted Supabase Cron and pg_net independently of either client. The local stack is for development only.
 
 ```text
 Bank activity
@@ -1287,14 +1274,9 @@ Server-side privileged functions may use server credentials but must carefully r
 
 # 36. Mobile Authentication
 
-Use Supabase Auth.
+Supabase Auth uses a PKCE email link on iPhone and a one-time email code for the Mac utility. Public signup and anonymous access stay disabled. The Mac keeps its session in memory and signs out with local scope. The phone uses device-bound keychain material to protect the session in AsyncStorage. Server authorization and RLS remain mandatory.
 
-Initial authentication options may include:
-
-* Sign in with Apple
-* email magic link
-
-Because this is a private application, open public registration should eventually be disabled.
+The native iPhone Release embeds its JavaScript bundle. Local Xcode Personal Team signing requires periodic in-place renewal. Plaid authorization needs no iPhone Associated Domains entitlement or native Link library. Keep platform APIs in the existing authentication/storage modules and installation tools. Keep financial logic, repositories and backend contracts independent of signing and browser behavior. Expo Web and PWA support remain deferred.
 
 ---
 
@@ -1552,7 +1534,21 @@ Build:
 
 Real Chase connection.
 
-Connect the first Production Plaid Item only after Sandbox behavior is proven.
+The Chase-only Production path stays disabled pending Sandbox acceptance and explicit approval.
+
+---
+
+## Iteration 5.1
+
+Use Plaid Hosted Link and retain the native iPhone application.
+
+* Authenticate the owner on Mac, complete desktop OAuth and recover signed sessions through the backend.
+* Prevent duplicate exchange and reuse the existing Item in update mode.
+* Install and renew a bundled Release through Xcode Personal Team signing.
+* Keep hosted sync independent of client availability and stay within the existing free services.
+* Verify Sandbox authorization, reauthentication, recovery and regression tests. Confirm the signed phone installation and hosted setup separately before any live activation.
+
+See [the installation guide](../README.md#install-the-independent-iphone-release) and [the activation gate](chase.md). Iteration 6 remains future work.
 
 ---
 
@@ -1730,7 +1726,7 @@ The following are intentionally not decided yet:
 
 * exact charting library
 * offline mutation queue
-* web application
+* optional Expo Web/PWA target and browser-specific storage
 * iPad-specific layout
 * complex envelope-budget rollover
 * AI provider

@@ -1,6 +1,8 @@
 # Personal Finance App
 
-A private iPhone app for tracking accounts and net worth. After owner sign-in, the five tabs show fictional Chase, Fidelity, and Charles Schwab activity. Transaction edits update the sample screens for the current session. The Accounts tab can also discover accounts at a Plaid Sandbox institution. Supabase imports the linked Sandbox transactions in the background. The Transactions tab still shows sample data.
+The iPhone app shows sample financial data and a separate view of connected accounts. Open **View connected activity** from Accounts or Transactions to see the latest 25 synchronized transactions. Connected balances are snapshots taken at discovery. Home, Budget and editable activity remain fictional.
+
+Development uses Plaid Sandbox. Connect and renew access from your Mac through Plaid Hosted Link. Follow [the hosted setup and Chase approval procedure](docs/chase.md). Production linking is off by default.
 
 ## Run Supabase locally
 
@@ -17,7 +19,7 @@ Open local Studio and go to **Authentication → Users**. Add a user with an ema
 
 Local sign-in and sample screens use Mailpit and require no hosted Supabase project or Plaid credentials.
 
-## Run the iPhone app
+## Run the iPhone app locally
 
 Copy `mobile/.env.example` to `mobile/.env.local`. Set `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the local publishable key shown by `supabase status`. Use the publishable key in the app. Server credentials belong on the server.
 
@@ -39,8 +41,37 @@ After sign-in, open a sample account from **Home** or a category from **Budget**
 
 1. Apply pending local migrations with `npx --yes supabase@3.5.0 migration up --local`.
 2. If `supabase/functions/.env` is missing, copy it from `supabase/functions/.env.example`. Fill in `PLAID_CLIENT_ID` and `PLAID_SECRET` from the Plaid Dashboard's Sandbox credentials. If `PLAID_ITEM_ENCRYPTION_KEY` is empty, generate a key with `openssl rand -base64 32` and set it there. Retain the key for as long as the linked Items are in use. Keep this file in the server workspace.
-3. From the repository root, run `npx --yes supabase@3.5.0 start` to start the local stack, including the Edge Functions. If the stack was already running when you edited `supabase/functions/.env`, run `npx --yes supabase@3.5.0 stop` first to reload the server secrets on startup. The default stop command preserves local data. Rebuild the iOS app with `npx expo run:ios` from `mobile/` so the native Plaid Link SDK is included.
-4. Sign in and open **Accounts → Connect Sandbox institution → Open Plaid Link**. Choose **First Platypus Bank** and use Plaid's test username `user_good` and password `pass_good`. After Link closes, check **Sandbox connections** for the discovered accounts and balances. Relaunch the app and open **Accounts** again to verify that the discovered records reload from Supabase. This flow uses a non-OAuth Sandbox institution and initial account discovery.
+3. Keep `PLAID_ENV=sandbox` and `PLAID_PRODUCTION_LINKING_ENABLED=false`. Restart the local stack once with `npx --yes supabase@3.5.0 stop` then `npx --yes supabase@3.5.0 start` to load the email template and server secrets. Default stop preserves the local database. Keep the Mac configuration in `mobile/.env.local` pointed at `http://127.0.0.1:54321`. Use an environment override for a physical phone on the LAN.
+4. In a Mac terminal at the repository root, use Node 24 and run `node scripts/link.mjs connect`. Enter the owner's email and the code from Mailpit on port 54324. For an existing institution run `node scripts/link.mjs reauth` instead. The browser opens automatically. Use **only Plaid test credentials**. Choose First Platypus Bank or Chase for simulated OAuth, use `user_good` and `pass_good`, and follow the Sandbox hints for any code. Finish without saving a phone number.
+5. Wait for completion. Reopen **Accounts** and **View connected activity**. Try `node scripts/link.mjs status` after a terminal interruption. Test cancellation and reauthentication and verify that the Item count remains unchanged. With a webhook configured, verify a signed completion in Studio. Test closing the terminal and finishing in the browser without a webhook in local Sandbox. See [recovery queries](docs/chase.md#recovery-and-verification).
+
+## Install the independent iPhone Release
+
+Use the hosted Supabase project even for a standalone Sandbox build. Complete [hosted setup](docs/chase.md#hosted-sandbox-setup) first. A loopback or LAN URL would leave the app dependent on your Mac.
+
+1. Install Xcode with iOS support and CocoaPods. On the Mac select the Node version in `.nvmrc`. In Xcode → Settings → Accounts add your free Apple Account and select your Personal Team. Create an Apple Development certificate under Manage Certificates if needed. Use the 10-character Team ID from Xcode's account/signing details. You can also select the Personal Team for the app target in Xcode and look up the resolved DEVELOPMENT_TEAM build setting.
+2. Connect the unlocked phone by USB, trust the Mac, enable Developer Mode in Settings → Privacy & Security and follow the restart prompt. Wait for pairing to finish in Xcode's Devices and Simulators or Device Hub. Copy the physical phone's Identifier (UDID). Keep the same team and bundle ID `com.pranav-j4.personal-finance` for every install.
+3. From the repository root run `cp -n mobile/.env.release.example mobile/.env.release.local`. Fill in the hosted project URL, its **publishable** key, `IOS_TEAM_ID` and `IOS_DEVICE_UDID`. Never put privileged credentials in mobile files. Then run the following.
+
+```sh
+(cd mobile && npm ci)
+node scripts/install-iphone.mjs
+```
+
+4. Allow Xcode to register the device and manage profiles. If signing fails, open `mobile/ios/PersonalFinance.xcworkspace`, select the app target → Signing & Capabilities → Automatically manage signing and the same Personal Team. Remove a stale Associated Domains capability if present from an older generated project. Fix signing before retrying. If iOS asks, trust the developer under Settings → General → VPN & Device Management.
+5. Launch the app directly from the Home Screen. Open the sign-in email link on that iPhone. Shut down Metro and the Mac, switch to cellular, force-quit, reopen and check Accounts. The Release embeds its JavaScript and needs no Expo Go or development server. Network access to hosted Supabase remains necessary for sign-in and fresh data. There is no PWA in this release.
+
+## Weekly renewal and wireless installation
+
+[Apple Personal Team provisioning](https://developer.apple.com/help/account/basics/about-your-developer-account/) expires after seven days. Set a reminder around day six. Unlock the paired iPhone and rerun this command from the repository root.
+
+```sh
+node scripts/install-iphone.mjs
+```
+
+The installer rebuilds Release with automatic development signing, checks the embedded bundle, prints the profile expiry and installs in place. Xcode can reuse a valid profile. Verify the printed expiry actually advances. If it does not, check the account and automatic signing in Xcode and repeat when renewal is available or after expiry. Keep the existing app installed. Team, bundle ID, device or project changes may require signing in again. Reinstalling over the same app normally retains its container and keychain access. Never uninstall as a renewal step.
+
+For wireless installation, pair over USB first. Enable **Connect via network** if Xcode offers it. On the same Wi-Fi network unplug the cable and confirm the phone is still a connected run destination in Xcode and listed by `xcrun devicectl list devices`. Use the same command. If discovery fails, reconnect by USB. The Mac is needed for installation and browser authorization. Hosted sync continues when the phone profile expires.
 
 ## Synchronize Sandbox transactions
 
@@ -54,7 +85,7 @@ The first import works without a webhook URL. If Plaid has no history ready yet,
 2. In `supabase/functions/.env`, set `PLAID_WEBHOOK_URL=https://your-host.example/functions/v1/plaid-webhook` using your actual host. Do not put credentials or query parameters in the URL.
 3. Reload the functions with `npx --yes supabase@3.5.0 stop` followed by `npx --yes supabase@3.5.0 start` from the project root.
 4. In local Studio's SQL editor, run `select private.queue_sandbox_sync();` to register the URL for existing Items and fetch updates. Repeat after changing the URL. Newly linked Items use the configured URL automatically.
-5. Keep the stack and HTTPS callback running. After a Sandbox transaction update, check for a new `last_webhook_at` and a successful run with reason `webhook`. Only signed Sandbox `TRANSACTIONS / SYNC_UPDATES_AVAILABLE` events request work. Other events, including webhook registration acknowledgements, do not trigger an import.
+5. Keep the stack and HTTPS callback running. After a Sandbox transaction update, check for a new `last_webhook_at` and a successful run with reason `webhook`. Signed Sandbox transaction notifications queue imports. Link completion and Item health events update connection state separately.
 
 ### Check and retry a sync
 
@@ -75,7 +106,7 @@ from public.transactions where provider = 'plaid_sandbox';
 
 Run `select private.queue_sandbox_sync();` to request another import. With no new data, the next run should report zero changes. A failed batch leaves the cursor and ledger intact. Retries back off from one minute to 64 minutes. For `token_unavailable`, check the original encryption key. For `lease_expired`, check that the local functions are running. For `write_failed`, verify the Item's account mappings. For `invalid_data`, check the provider adapter against sanitized fixtures. Never paste tokens or raw Plaid responses into logs.
 
-The worker uses a single-use dispatch ticket from Postgres. The scheduled job targets the local Docker gateway at `http://kong:8000/functions/v1/sync-transactions`. A hosted development stack would need its own worker URL in the cron job. No daily account polling is enabled.
+The worker uses a single-use dispatch ticket from Postgres. The scheduled job targets the local Docker gateway at `http://kong:8000/functions/v1/sync-transactions`. The worker reads its environment and destination from private.transaction_worker. See the [hosted setup](docs/chase.md#hosted-sandbox-setup). No daily account polling is enabled.
 
 ## Run the checks
 
@@ -100,6 +131,7 @@ A local reset removes local rows, including the test owner. Create the owner aga
 Run the Edge Function checks from the repository root with Deno 2. The tests use simulated Plaid and Supabase responses and a generated webhook signing key.
 
 ```sh
+node --test scripts/tools.test.mjs
 deno check supabase/functions/*/index.ts
 deno test --allow-env supabase/functions/_shared/*.test.ts
 ```

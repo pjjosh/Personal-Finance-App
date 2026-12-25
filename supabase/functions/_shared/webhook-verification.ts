@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { decodeProtectedHeader, importJWK, jwtVerify } from "npm:jose@6.1.3";
 import { object, RequestError } from "./http.ts";
-import { PlaidError, plaidSandbox } from "./plaid.ts";
+import { PlaidError, plaidClient } from "./plaid.ts";
 
 export async function verifiedWebhook(request: Request) {
   const invalid = new RequestError(401, "invalid_webhook");
@@ -17,7 +17,7 @@ export async function verifiedWebhook(request: Request) {
     throw invalid;
   }
   const raw = await request.arrayBuffer();
-  const key = await plaidSandbox().verificationKey(header.kid).catch(
+  const key = await plaidClient().verificationKey(header.kid).catch(
     (error) => {
       if (error instanceof PlaidError && error.status === 400) throw invalid;
       throw error;

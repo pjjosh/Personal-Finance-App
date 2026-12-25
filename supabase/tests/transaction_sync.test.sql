@@ -19,8 +19,8 @@ select is((select sync_requested from private.plaid_items where id = :'item_id')
   'Account discovery requests a first sync');
 select ok(not has_table_privilege('authenticated','private.sync_runs','select'),
   'Run history is private');
-select ok(not has_function_privilege('authenticated','public.claim_transaction_sync(uuid)','execute')
-  and not has_function_privilege('anon','public.queue_plaid_webhook(text)','execute')
+select ok(not has_function_privilege('authenticated','public.claim_transaction_sync(uuid,text)','execute')
+  and not has_function_privilege('anon','public.queue_plaid_webhook(text,text)','execute')
   and not has_function_privilege('authenticated',
     'public.complete_transaction_sync(uuid,text,text,integer,jsonb,text)','execute'),
   'Mobile clients cannot perform privileged operations');

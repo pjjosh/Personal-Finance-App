@@ -30,6 +30,8 @@ async function mocked(
   test: () => Promise<void>,
 ) {
   const env = {
+    PLAID_ENV: "sandbox",
+    PLAID_PRODUCTION_LINKING_ENABLED: "false",
     SUPABASE_URL: "https://supabase.test",
     SUPABASE_SECRET_KEYS: '{"default":"sb_secret_test"}',
     PLAID_CLIENT_ID: "test",
@@ -52,7 +54,7 @@ async function mocked(
             url.hostname,
             url.pathname.startsWith("/rest/")
               ? "supabase.test"
-              : "sandbox.plaid.com",
+              : Deno.env.get("PLAID_ENV") + ".plaid.com",
           );
           return respond(url, JSON.parse(String((init as RequestInit)?.body)));
         } catch (error) {
@@ -131,7 +133,7 @@ Deno.test("Worker restarts pagination at saved cursor and commits only the compl
   await mocked(({ pathname }, body) => {
     switch (pathname) {
       case "/rest/v1/rpc/claim_transaction_sync":
-        deepStrictEqual(body, { p_ticket: ticket });
+        deepStrictEqual(body, { p_ticket: ticket, p_environment: "sandbox" });
         return Response.json({
           run_id: "run",
           user_id: "owner",
@@ -332,8 +334,23 @@ Deno.test("Webhook verifies exact body, fresh signature and environment before q
       equal(body.key_id, "test");
       return Response.json({ key: { ...key, expired_at: expired ? 1 : null } });
     }
+    if (pathname.endsWith("/hosted_event")) {
+      equal(body.p_status, "success");
+      equal(String(body.p_digest).length, 64);
+      equal(JSON.stringify(body).includes("sandbox-secret"), false);
+      count++;
+      return Response.json(null);
+    }
+    if (pathname.endsWith("/item_attention")) {
+      equal(body.p_reason, "login_required");
+      count++;
+      return Response.json(null);
+    }
     equal(pathname, "/rest/v1/rpc/queue_plaid_webhook");
-    deepStrictEqual(body, { p_plaid_item_id: "item" });
+    deepStrictEqual(body, {
+      p_plaid_item_id: "item",
+      p_environment: Deno.env.get("PLAID_ENV"),
+    });
     count++;
     return new Response(null, { status: 204 });
   }, async () => {
@@ -352,5 +369,78 @@ Deno.test("Webhook verifies exact body, fresh signature and environment before q
     equal(count, 0);
     equal((await send(raw, signed)).status, 200);
     equal(count, 1);
+    Deno.env.set("PLAID_ENV", "production");
+    equal((await send(raw, signed)).status, 400);
+    equal((await send(production, await sign(production))).status, 200);
+    equal(count, 2);
+    Deno.env.set("PLAID_ENV", "sandbox");
+    const link = JSON.stringify({
+      environment: "sandbox",
+      webhook_type: "LINK",
+      webhook_code: "SESSION_FINISHED",
+      status: "success",
+      link_token: "link-sandbox-secret",
+      link_session_id: "session",
+      public_tokens: ["public-sandbox-secret"],
+    });
+    equal((await send(link, signed)).status, 401);
+    equal((await send(link, await sign(link))).status, 200);
+    const login = JSON.stringify({
+      ...event,
+      webhook_type: "ITEM",
+      webhook_code: "ERROR",
+      error: { error_code: "ITEM_LOGIN_REQUIRED" },
+    });
+    equal((await send(login, await sign(login))).status, 200);
+    equal(count, 4);
+  });
+});
+
+Deno.test("A Production worker keeps importing with new links disabled", async () => {
+  let ciphertext = "";
+  let commits = 0;
+  await mocked(({ pathname }, body) => {
+    switch (pathname) {
+      case "/rest/v1/rpc/claim_transaction_sync":
+        deepStrictEqual(body, {
+          p_environment: "production",
+          p_ticket: ticket,
+        });
+        return Response.json({
+          run_id: "run",
+          user_id: "owner",
+          plaid_item_id: "item",
+          cursor: null,
+          ciphertext,
+          registered_webhook: Deno.env.get("PLAID_WEBHOOK_URL"),
+        });
+      case "/transactions/sync":
+        equal(body.access_token, "access-production-test");
+        return Response.json({
+          ...empty,
+          next_cursor: "ready",
+          added: [purchase],
+        });
+      case "/rest/v1/rpc/complete_transaction_sync":
+        equal((body.p_changes as JsonObject[])[0].amount_minor, "-450");
+        commits++;
+        return new Response(null, { status: 204 });
+      default:
+        throw new Error("Unexpected endpoint");
+    }
+  }, async () => {
+    Deno.env.set("PLAID_ENV", "production");
+    Deno.env.set(
+      "PLAID_WEBHOOK_URL",
+      "https://supabase.test/functions/v1/plaid-webhook",
+    );
+    ciphertext = await sealToken(
+      await loadItemKey(),
+      "access-production-test",
+      "owner",
+      "item",
+    );
+    equal((await run()).status, 200);
+    equal(commits, 1);
   });
 });

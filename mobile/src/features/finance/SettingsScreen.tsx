@@ -36,7 +36,7 @@ export function SettingsScreen() {
       </Section>
       <Section title="Sample data">
         <Card>
-          <Text style={styles.body}>Balances and transactions are fictional. Changes to sample transactions reset when you sign out or restart the app.</Text>
+          <Text style={styles.body}>Sample balances and activity exclude connected accounts. Changes to sample transactions reset when you sign out or restart the app.</Text>
         </Card>
       </Section>
     </Screen>

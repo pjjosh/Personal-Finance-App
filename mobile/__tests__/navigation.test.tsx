@@ -3,22 +3,20 @@ import { act, fireEvent, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
-import { completeLink, createLinkToken, openSandboxLink } from '../src/features/connect/link-service';
+import { getLinkState } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
-import { getSandboxAccounts } from '../src/repositories/sandbox-accounts';
+import { getConnectedAccounts, getRecentTransactions } from '../src/repositories/connected-accounts';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 jest.mock('../src/features/connect/link-service', () => ({
-  completeLink: jest.fn(),
-  createLinkToken: jest.fn(),
-  openSandboxLink: jest.fn(),
-  SandboxUnavailableError: class extends Error {},
+  getLinkState: jest.fn(),
 }));
-jest.mock('../src/repositories/sandbox-accounts', () => ({
-  ...jest.requireActual('../src/repositories/sandbox-accounts'),
-  getSandboxAccounts: jest.fn(),
+jest.mock('../src/repositories/connected-accounts', () => ({
+  ...jest.requireActual('../src/repositories/connected-accounts'),
+  getConnectedAccounts: jest.fn(),
+  getRecentTransactions: jest.fn(),
 }));
 
 jest.mock('../src/lib/supabase', () => ({
@@ -49,7 +47,9 @@ let emitAuth: (event: AuthChangeEvent, session: Session | null) => void;
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(auth.getSession).mockResolvedValue({ data: { session }, error: null });
-  jest.mocked(getSandboxAccounts).mockResolvedValue([]);
+  jest.mocked(getLinkState).mockResolvedValue({ mode: 'sandbox', enabled: true, linked: false, busy: false, review: false, needsAttention: false });
+  jest.mocked(getConnectedAccounts).mockResolvedValue([]);
+  jest.mocked(getRecentTransactions).mockResolvedValue([]);
   jest.mocked(auth.onAuthStateChange).mockImplementation((callback) => {
     emitAuth = callback;
     return { data: { subscription: { id: 'test', callback, unsubscribe: jest.fn() } } };
@@ -60,16 +60,13 @@ test('protects the Sandbox connect route when signed out', async () => {
   await renderRouter('./app', { initialUrl: '/connect' });
   await act(() => emitAuth('INITIAL_SESSION', null));
   expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
-  expect(createLinkToken).not.toHaveBeenCalled();
+  expect(getLinkState).not.toHaveBeenCalled();
 });
 
-test('links from Accounts, retries discovery, and reloads the discovered accounts on return', async () => {
-  jest.mocked(createLinkToken).mockResolvedValue({ attemptId: 'sandbox-attempt', linkToken: 'test-link-token' });
-  jest.mocked(openSandboxLink).mockResolvedValue('test-public-token');
-  jest.mocked(completeLink).mockRejectedValueOnce(new Error('Discovery unavailable')).mockResolvedValue('ready');
-  jest.mocked(getSandboxAccounts).mockResolvedValueOnce([]).mockResolvedValue([
-    { id: 'checking', name: 'Sandbox Checking', institution: 'First Platypus Bank', balanceMinor: '1234', currency: 'USD' },
-    { id: 'card', name: 'Sandbox Credit Card', institution: 'First Platypus Bank', balanceMinor: '-4567', currency: 'USD' },
+test('shows Mac instructions and reloads discovered accounts on return', async () => {
+  jest.mocked(getConnectedAccounts).mockResolvedValueOnce([]).mockResolvedValue([
+    { id: 'checking', name: 'Sandbox Checking', institution: 'First Platypus Bank', balanceMinor: '1234', currency: 'USD', asOf: null },
+    { id: 'card', name: 'Sandbox Credit Card', institution: 'First Platypus Bank', balanceMinor: '-4567', currency: 'USD', asOf: null },
   ]);
 
   await renderRouter('./app', { initialUrl: '/accounts' });
@@ -77,17 +74,13 @@ test('links from Accounts, retries discovery, and reloads the discovered account
   const user = userEvent.setup();
   expect(await screen.findByText('No Sandbox accounts connected.')).toBeVisible();
   await user.press(screen.getByText('Connect Sandbox institution'));
-  await user.press(await screen.findByRole('button', { name: 'Open Plaid Link' }));
-  expect(await screen.findByText('Could not finish loading your accounts. Try again to resume the connection.')).toBeVisible();
-  await user.press(screen.getByRole('button', { name: 'Retry account discovery' }));
+  expect(await screen.findByText('node scripts/link.mjs connect')).toBeVisible();
+  await user.press(screen.getByRole('button', { name: 'Return to Accounts' }));
 
   expect(await screen.findByText('Sandbox Checking')).toBeVisible();
   expect(screen.getByText('Sandbox Credit Card')).toBeVisible();
   expect(screen.getByText('-$45.67')).toBeVisible();
   expect(screen.getByText('Sample net worth')).toBeVisible();
-  expect(openSandboxLink).toHaveBeenCalledTimes(1);
-  expect(completeLink).toHaveBeenCalledTimes(2);
-  expect(completeLink).toHaveBeenLastCalledWith({ attemptId: 'sandbox-attempt', publicToken: 'test-public-token' });
 });
 
 test('opens on Home and switches screens using the five tabs', async () => {
@@ -259,4 +252,40 @@ test('stores the same transfer link decision on both sample entries', async () =
   await user.press(screen.getByText('View linked transfer'));
   expect(screen).toHavePathname('/transaction/card-out');
   expect(await screen.findByText('View linked transfer')).toBeVisible();
+});
+
+test('shows Chase snapshots and read-only activity independently of sample transactions', async () => {
+  jest.mocked(getLinkState).mockResolvedValue({ mode: 'production', enabled: false, linked: true, busy: false, review: false, needsAttention: false });
+  jest.mocked(getConnectedAccounts).mockResolvedValue([{
+    id: 'real', name: 'Connected card', institution: 'Chase', asOf: '2026-12-19T12:00:00Z',
+    balanceMinor: '-5678', currency: 'USD',
+  }]);
+  jest.mocked(getRecentTransactions).mockResolvedValue([{
+    id: 'live-1', account: 'Connected card', date: '2026-12-19', merchant: 'Linked purchase',
+    amountMinor: '-1234', currency: 'USD', pending: true,
+  }]);
+  await renderRouter('./app', { initialUrl: '/accounts' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Connected card')).toBeVisible();
+  expect(screen.getByText('-$56.78')).toBeVisible();
+  expect(screen.getByText(`Chase · Balance as of ${new Date("2026-12-19T12:00:00Z").toLocaleString()}`)).toBeVisible();
+  expect(screen.queryByText('Connect Chase')).toBeNull();
+  expect(screen.queryByText('Sandbox connections')).toBeNull();
+  await userEvent.setup().press(screen.getByText('View connected activity'));
+  expect(await screen.findByText('Linked purchase')).toBeVisible();
+  expect(screen.getByText('-$12.34')).toBeVisible();
+  expect(screen.getByText('Pending')).toBeVisible();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(getRecentTransactions).toHaveBeenCalledWith('production', expect.anything());
+});
+
+test('offers repair for an existing Chase Item with new connections disabled', async () => {
+  jest.mocked(getLinkState).mockResolvedValue({
+    mode: 'production', enabled: false, linked: true, busy: false, review: false, needsAttention: true,
+  });
+  await renderRouter('./app', { initialUrl: '/accounts' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await userEvent.setup().press(await screen.findByText('Renew access on Mac'));
+  expect(await screen.findByText('node scripts/link.mjs reauth')).toBeVisible();
+  expect(screen.queryByText('node scripts/link.mjs connect')).toBeNull();
 });

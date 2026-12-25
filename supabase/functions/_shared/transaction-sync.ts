@@ -1,11 +1,15 @@
 import { object, RequestError, requiredString } from "./http.ts";
-import { plaidSandbox, webhookUrl } from "./plaid.ts";
+import { plaidClient, PlaidError } from "./plaid.ts";
+import { environment, validateAccessToken, webhookUrl } from "./environment.ts";
 import { rpc } from "./supabase.ts";
 import { loadItemKey, openToken } from "./token-encryption.ts";
 import { InvalidData, PaginationError, readChanges } from "./transactions.ts";
 
 export async function synchronize(ticket: string) {
-  const claim = await rpc("claim_transaction_sync", { p_ticket: ticket });
+  const claim = await rpc("claim_transaction_sync", {
+    p_ticket: ticket,
+    p_environment: environment(),
+  });
   if (!claim) throw new RequestError(403, "invalid_dispatch");
   const job = object(claim);
   const run = { p_run_id: requiredString(job.run_id) };
@@ -17,10 +21,8 @@ export async function synchronize(ticket: string) {
       requiredString(job.user_id),
       requiredString(job.plaid_item_id),
     );
-    if (!token.startsWith("access-sandbox-")) {
-      throw new Error("Invalid environment");
-    }
-    const plaid = plaidSandbox();
+    validateAccessToken(token);
+    const plaid = plaidClient();
     code = "webhook_registration_failed";
     const url = webhookUrl();
     if (url && url !== job.registered_webhook) {
@@ -39,6 +41,9 @@ export async function synchronize(ticket: string) {
       p_registered_webhook: url ?? job.registered_webhook,
     });
   } catch (error) {
+    if (error instanceof PlaidError && error.loginRequired) {
+      code = "login_required";
+    }
     if (error instanceof InvalidData) code = "invalid_data";
     if (error instanceof PaginationError) code = "pagination_error";
     // If a response was lost after commit, the run is already closed and this

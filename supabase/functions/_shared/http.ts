@@ -22,7 +22,7 @@ export function requiredString(value: unknown): string {
 
 export function secret(name: string): string {
   const value = Deno.env.get(name);
-  if (!value) throw new RequestError(503, "sandbox_unavailable");
+  if (!value) throw new RequestError(503, "connection_unavailable");
   return value;
 }
 

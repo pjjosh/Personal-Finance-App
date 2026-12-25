@@ -1,8 +1,7 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
 import { Text } from 'react-native';
 
-import { getSandboxAccounts, sandboxBalance } from '../../repositories/sandbox-accounts';
+import { getConnectedAccounts, formatBalance } from '../../repositories/connected-accounts';
+import { useConnectedData } from '../connect/use-connected-data';
 import { accounts, type AccountGroup } from '../fixtures/data';
 import { money, netWorth } from '../fixtures/model';
 import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from './ui';
@@ -10,46 +9,37 @@ import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from 
 const groups: readonly AccountGroup[] = ['Cash', 'Credit', 'Retirement', 'Investments', 'Other'];
 
 export function AccountsScreen() {
-  const [sandboxAccounts, setSandboxAccounts] = useState<Awaited<ReturnType<typeof getSandboxAccounts>>>();
-  const [failed, setFailed] = useState(false);
-  const currentRequest = useRef<AbortController>(null);
-  const loadAccounts = useCallback(() => {
-    currentRequest.current?.abort();
-    const controller = new AbortController();
-    currentRequest.current = controller;
-    setFailed(false);
-    void getSandboxAccounts(controller.signal).then((connected) => {
-      if (controller.signal.aborted) return;
-      setSandboxAccounts(connected);
-    }).catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-  }, []);
-
-  useFocusEffect(useCallback(() => {
-    loadAccounts();
-    return () => currentRequest.current?.abort();
-  }, [loadAccounts]));
+  const { state, data: connectedAccounts, failed, reload } = useConnectedData(getConnectedAccounts);
+  const live = state?.mode === 'production';
 
   return (
     <Screen title="Accounts">
-      <Section title="Sandbox connections">
+      <Section title={live ? 'Chase connection' : state ? 'Sandbox connections' : 'Connections'}>
         <Card>
-          <LinkText href="/connect">Connect Sandbox institution</LinkText>
+          {state && (state.enabled || state.busy || state.linked) && (
+            <LinkText href="/connect">{state.busy ? 'Check connection status'
+              : state.needsAttention ? 'Renew access on Mac' : state.linked ? 'Manage connections on Mac'
+              : live ? 'Connect Chase' : 'Connect Sandbox institution'}</LinkText>
+          )}
+          {live && !state.enabled && !state.busy && !state.linked &&
+            <Text style={styles.muted}>New Chase connections are disabled.</Text>}
           {failed && (
             <>
-              <Text accessibilityRole="alert" style={styles.error}>Could not load Sandbox accounts.</Text>
-              <Action label="Retry loading accounts" onPress={loadAccounts} />
+              <Text accessibilityRole="alert" style={styles.error}>Could not refresh connected accounts.</Text>
+              <Action label="Retry loading accounts" onPress={reload} />
             </>
           )}
-          {!sandboxAccounts && !failed && <Text style={styles.muted}>Loading Sandbox accounts…</Text>}
-          {sandboxAccounts?.length === 0 && !failed && <Text style={styles.muted}>No Sandbox accounts connected.</Text>}
-          {sandboxAccounts?.map((account) => (
-            <Row key={account.id} title={account.name} subtitle={account.institution}
-              value={sandboxBalance(account.balanceMinor, account.currency)} />
+          {!connectedAccounts && !failed && <Text style={styles.muted}>Loading connected accounts…</Text>}
+          {connectedAccounts?.length === 0 && !failed && <Text style={styles.muted}>{live ? 'No visible Chase accounts.' : 'No Sandbox accounts connected.'}</Text>}
+          {connectedAccounts?.map((account) => (
+            <Row key={account.id} title={account.name} subtitle={[account.institution, account.asOf
+              ? 'Balance as of ' + new Date(account.asOf).toLocaleString() : 'Balance at connection'].filter(Boolean).join(' · ')}
+              value={formatBalance(account.balanceMinor, account.currency)} />
           ))}
+          {Boolean(connectedAccounts?.length) && <LinkText href="/connected-activity">View connected activity</LinkText>}
         </Card>
       </Section>
+      <Text style={styles.muted}>Sample accounts below are fictional and exclude connected balances.</Text>
       <Card hero>
         <Text style={styles.heroLabel}>Sample net worth</Text>
         <HeroValue>{money(netWorth)}</HeroValue>

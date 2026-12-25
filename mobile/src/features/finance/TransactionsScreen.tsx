@@ -5,7 +5,7 @@ import { Text, TextInput } from 'react-native';
 import { accounts, categories, sampleMonth } from '../fixtures/data';
 import { isBudgetExpense } from '../fixtures/model';
 import { useFixtures } from '../fixtures/session';
-import { Action, Card, ChoiceList, palette, Screen, styles, TransactionRow } from './ui';
+import { Action, Card, ChoiceList, LinkText, palette, Screen, styles, TransactionRow } from './ui';
 
 const pageSize = 8;
 const categoryOptions = Object.entries(categories).map(([value, label]) => ({ value, label }));
@@ -89,6 +89,7 @@ function TransactionFeed({ initialAccount, initialCategory, samplePeriod, budget
 
   return (
     <Screen title="Transactions" subtitle="Sample activity across your accounts">
+      <LinkText href="/connected-activity">View connected activity</LinkText>
       <Card>
         <TextInput
           accessibilityLabel="Search merchants"

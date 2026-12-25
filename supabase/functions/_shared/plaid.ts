@@ -6,35 +6,27 @@ import {
   secret,
 } from "./http.ts";
 
-const sandbox = "https://sandbox.plaid.com";
+import { environment, validateAccessToken, webhookUrl } from "./environment.ts";
 const supportedCurrencies = new Set(Intl.supportedValuesOf("currency"));
 const maxBigInt = 9_223_372_036_854_775_807n;
 const minBigInt = -9_223_372_036_854_775_808n;
 
 export class PlaidError extends Error {
-  constructor(readonly status: number, readonly paginationChanged = false) {
+  constructor(
+    readonly status: number,
+    readonly paginationChanged = false,
+    readonly loginRequired = false,
+  ) {
     super("Plaid request failed");
   }
 }
 
-export function webhookUrl(): string | undefined {
-  const value = Deno.env.get("PLAID_WEBHOOK_URL")?.trim();
-  if (!value) return undefined;
-  const url = new URL(value);
-  if (
-    url.protocol !== "https:" || url.username || url.password || url.hash ||
-    url.search
-  ) {
-    throw new RequestError(503, "invalid_webhook_url");
-  }
-  return url.href;
-}
-
-export function plaidSandbox() {
+export function plaidClient() {
+  const host = `https://${environment()}.plaid.com`;
   const clientId = secret("PLAID_CLIENT_ID");
   const plaidSecret = secret("PLAID_SECRET");
   async function request(endpoint: string, body: JsonObject) {
-    const response = await fetch(sandbox + endpoint, {
+    const response = await fetch(host + endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -52,30 +44,95 @@ export function plaidSandbox() {
         error?.error_code === "INVALID_API_KEYS" ||
         error?.error_code === "UNAUTHORIZED_ENVIRONMENT"
       ) {
-        throw new RequestError(503, "sandbox_credentials_rejected");
+        throw new RequestError(503, "credentials_rejected");
       }
       throw new PlaidError(
         response.status,
         error?.error_code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
+        error?.error_code === "ITEM_LOGIN_REQUIRED",
       );
     }
     return object(parsePlaidJson(await response.text()));
   }
 
   return {
-    async createLinkToken(userId: string) {
+    async createHostedLink(userId: string, accessToken?: string) {
+      if (accessToken !== undefined) validateAccessToken(accessToken);
       const result = await request("/link/token/create", {
         user: { client_user_id: userId },
         client_name: "Personal Finance",
         language: "en",
         country_codes: ["US"],
-        products: ["transactions"],
+        ...(accessToken
+          ? { access_token: accessToken }
+          : { products: ["transactions"] }),
         webhook: webhookUrl(),
+        hosted_link: { is_mobile_app: false, url_lifetime_seconds: 900 },
       });
+      const linkToken = requiredString(result.link_token);
+      const url = new URL(requiredString(result.hosted_link_url));
+      if (
+        !linkToken.startsWith("link-" + environment() + "-") ||
+        url.origin !== "https://secure.plaid.com" ||
+        url.username || url.password || !url.pathname.startsWith("/hl/")
+      ) throw new Error("Invalid Hosted Link");
       return {
-        linkToken: requiredString(result.link_token),
+        linkToken,
+        url: url.href,
         expiration: requiredString(result.expiration),
       };
+    },
+    async session(
+      linkToken: string,
+      sessionId: unknown,
+      outcome: unknown,
+      update: boolean,
+    ) {
+      if (!linkToken.startsWith("link-" + environment() + "-")) {
+        throw new Error("Invalid environment");
+      }
+      const result = await request("/link/token/get", {
+        link_token: linkToken,
+      });
+      if (result.link_token !== linkToken) throw new Error("Session mismatch");
+      const sessions = Array.isArray(result.link_sessions)
+        ? result.link_sessions.map(object)
+        : [];
+      const completed = sessions.filter((s) => s.finished_at);
+      if (completed.length > 1) return { state: "review" } as const;
+      const s = completed[0];
+      if (!s || (sessionId && s.link_session_id !== sessionId)) {
+        return { state: "waiting" } as const;
+      }
+      if (s.exit || s.on_exit || outcome === "exited") {
+        return { state: "exited" } as const;
+      }
+      const adds = object(s.results ?? {}).item_add_results;
+      if (update) {
+        const handoff = Array.isArray(s.events) &&
+          s.events.some((e) => object(e).event_name === "HANDOFF");
+        if (
+          outcome === "success" || handoff || s.on_success ||
+          (Array.isArray(adds) && adds.length === 1)
+        ) {
+          return { state: "updated" } as const;
+        }
+        return { state: "waiting" } as const;
+      }
+      if (!Array.isArray(adds) || !adds.length) {
+        return { state: "waiting" } as const;
+      }
+      if (adds.length !== 1) return { state: "review" } as const;
+      const add = object(adds[0]);
+      const publicToken = requiredString(add.public_token);
+      if (!publicToken.startsWith("public-" + environment() + "-")) {
+        return { state: "review" } as const;
+      }
+      return {
+        state: "exchange",
+        publicToken,
+        institution: requiredString(object(add.institution).institution_id),
+      } as const;
     },
     async verificationKey(keyId: string) {
       const result = await request("/webhook_verification_key/get", {
@@ -100,12 +157,19 @@ export function plaidSandbox() {
       const result = await request("/item/public_token/exchange", {
         public_token: publicToken,
       });
+      const accessToken = requiredString(result.access_token);
+      validateAccessToken(accessToken);
       return {
-        accessToken: requiredString(result.access_token),
+        accessToken,
         itemId: requiredString(result.item_id),
       };
     },
+    async removeItem(accessToken: string) {
+      validateAccessToken(accessToken);
+      await request("/item/remove", { access_token: accessToken });
+    },
     async discoverAccounts(accessToken: string) {
+      validateAccessToken(accessToken);
       const result = await request("/accounts/get", {
         access_token: accessToken,
       });

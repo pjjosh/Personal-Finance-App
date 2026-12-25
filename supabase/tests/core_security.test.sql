@@ -8,9 +8,11 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'owner-one@example.test'),
   ('00000000-0000-0000-0000-000000000002', 'owner-two@example.test');
 
-select is((select count(*) from profiles), 2::bigint, 'Auth inserts provision profiles');
+select is((select count(*) from profiles
+  where user_id in ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002')), 2::bigint, 'Auth inserts provision profiles');
 select is(
-  (select count(*) from categories where category_key = 'uncategorized'),
+  (select count(*) from categories where category_key = 'uncategorized'
+    and user_id in ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002')),
   2::bigint,
   'Each owner gets an Uncategorized category'
 );

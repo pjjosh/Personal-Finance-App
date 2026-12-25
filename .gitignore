@@ -17,3 +17,4 @@ npm-debug.log*
 # Supabase local CLI state
 /supabase/.branches/
 /supabase/.temp/
+!mobile/.env.release.example
