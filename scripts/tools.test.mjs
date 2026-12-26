@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { link, openHosted } from './link.mjs';
 import { buildArgs } from './install-iphone.mjs';
 
@@ -23,7 +24,9 @@ test('only Plaid URLs reach the browser via stdin', () => {
 test('reauth uses an existing Item, sends no privileged keys, and signs out only the Mac', async () => {
   const calls = [], shown = [], opened = [];
   const config = { url: 'https://project.supabase.co', key: 'sb_publishable_example' };
-  const answers = ['owner@example.test', '123456', 'REAUTH CHASE'];
+  const answers = ['owner@example.test', 'REAUTH CHASE'];
+  const code = 'mock-authorization-code';
+  let challenge, callback;
   const result = await link({
     config, action: 'reauth', ask: () => answers.shift(), show: s => shown.push(s),
     open: url => opened.push(url), pause: () => {},
@@ -31,11 +34,21 @@ test('reauth uses an existing Item, sends no privileged keys, and signs out only
       const body = JSON.parse(options.body);
       assert.equal(options.headers.apikey, config.key);
       calls.push(body);
-      if (url.endsWith('/otp')) {
+      if (url.includes('/otp?')) {
+        assert.equal(body.code_challenge_method, 's256');
+        challenge = body.code_challenge;
+        callback = new URL(url).searchParams.get('redirect_to');
+        assert.equal(callback, 'http://127.0.0.1:54287/auth/callback');
+        assert.equal((await fetch(callback + '?code=short')).status, 400);
+        assert.equal((await fetch(callback + '?code=' + code)).status, 200);
         assert.equal(body.create_user, false);
         return Response.json({});
       }
-      if (url.endsWith('/verify')) return Response.json({ access_token: 'private-jwt' });
+      if (url.endsWith('/token?grant_type=pkce')) {
+        assert.equal(body.auth_code, code);
+        assert.equal(createHash('sha256').update(body.code_verifier).digest('base64url'), challenge);
+        return Response.json({ access_token: 'private-jwt' });
+      }
       assert.equal(options.headers.Authorization, 'Bearer private-jwt');
       if (url.endsWith('/logout?scope=local')) return new Response(null, { status: 204 });
       assert.ok(url.endsWith('/create-link-token'));
@@ -49,7 +62,107 @@ test('reauth uses an existing Item, sends no privileged keys, and signs out only
   assert.deepEqual(calls[3], { action: 'reauth', itemId: 'existing', confirm: 'production' });
   assert.equal(calls.length, 6);
   assert.deepEqual(opened, ['private-url']);
-  assert.doesNotMatch(shown.join(' '), /private-|123456/);
+  assert.doesNotMatch(shown.join(' '), /private-|mock-authorization-code/);
+  assert.equal(shown.join(' ').includes(calls[1].code_verifier), false);
+  await assert.rejects(fetch(callback));
+});
+
+test('hosted sign-in explains rate limits without leaking errors or starting Plaid', async () => {
+  for (const [payload, expected] of [
+    [{ code: 429, error_code: 'over_email_send_rate_limit' }, /email limit.*hour/],
+    [{ code: 'over_email_send_rate_limit' }, /email limit.*hour/],
+    [{ code: 'over_request_rate_limit' }, /temporarily limited sign-in requests/],
+  ]) {
+    const shown = [];
+    let requests = 0;
+    const ok = await link({
+      config: { url: 'https://project.supabase.co', key: 'sb_publishable_example' },
+      action: 'reauth', ask: () => 'owner@example.test', show: s => shown.push(s),
+      open: () => assert.fail('Plaid should stay closed'),
+      request: async url => {
+        requests++;
+        assert.ok(url.includes('/auth/v1/otp?'));
+        return Response.json({ ...payload, msg: 'private-error' }, { status: 429 });
+      },
+    });
+    assert.equal(ok, false);
+    assert.equal(requests, 1);
+    assert.match(shown.at(-1), expected);
+    assert.match(shown.at(-1), /Skip status/);
+    assert.doesNotMatch(shown.join(' '), /private-error|owner@example|Open the newest/);
+    await assert.rejects(fetch('http://127.0.0.1:54287/auth/callback'));
+  }
+});
+
+test('first Chase connection waits for activation, rechecks status and requires explicit consent with one email', async () => {
+  for (const scenario of ['disabled', 'changed', 'declined', 'approved']) {
+    let emails = 0, checks = 0, waited = false, confirmed = false, opened = false, logout = false;
+    const result = await link({
+      config: { url: 'https://project.supabase.co', key: 'sb_publishable_example' },
+      action: 'connect', show: () => {}, pause: () => {},
+      ask: (label, mask, signal) => {
+        if (label === 'Owner email') return 'owner@example.test';
+        if (label.startsWith('Press Enter')) {
+          assert.equal(checks, 1);
+          assert.equal(signal.aborted, false);
+          waited = true;
+          return '';
+        }
+        assert.match(label, /CONNECT CHASE/);
+        assert.equal(checks, 2);
+        confirmed = scenario === 'approved';
+        return confirmed ? 'CONNECT CHASE' : 'no';
+      },
+      open: () => { opened = true; },
+      request: async (url, options) => {
+        if (url.includes('/otp?')) {
+          emails++;
+          const callback = new URL(url).searchParams.get('redirect_to');
+          assert.equal((await fetch(callback + '?code=mock-authorization-code')).status, 200);
+          return Response.json({});
+        }
+        if (url.endsWith('/token?grant_type=pkce')) return Response.json({ access_token: 'mock-jwt' });
+        if (url.endsWith('/logout?scope=local')) {
+          logout = true;
+          return new Response(null, { status: 204 });
+        }
+        const body = JSON.parse(options.body);
+        if (body.action === 'status') {
+          checks++;
+          if (opened) return Response.json({ latest: { id: 'attempt', state: 'ready' } });
+          return Response.json({ mode: 'production', configured: true, items: [],
+            enabled: waited && scenario !== 'disabled',
+            latest: waited && scenario === 'changed' ? { state: 'waiting' } : null });
+        }
+        assert.equal(confirmed, true);
+        assert.deepEqual(body, { action: 'connect', confirm: 'production' });
+        return Response.json({ id: 'attempt', url: 'mock-url' });
+      },
+    });
+    assert.equal(emails, 1);
+    assert.equal(waited, true);
+    assert.equal(logout, true);
+    assert.equal(opened, scenario === 'approved');
+    assert.equal(result, opened);
+  }
+});
+
+test('local Mailpit still accepts a code without opening a browser callback', async () => {
+  const answers = ['owner@example.test', '123456'];
+  const ok = await link({
+    config: { url: 'http://127.0.0.1:54321', key: 'sb_publishable_test' }, action: 'status',
+    ask: () => answers.shift(), show: () => {},
+    request: async (url, options) => {
+      if (url.endsWith('/otp')) return Response.json({});
+      if (url.endsWith('/verify')) {
+        assert.equal(JSON.parse(options.body).token, '123456');
+        return Response.json({ access_token: 'mock-jwt' });
+      }
+      if (url.endsWith('?scope=local')) return new Response(null, { status: 204 });
+      return Response.json({ mode: 'sandbox', items: [], configured: true });
+    },
+  });
+  assert.equal(ok, true);
 });
 
 test('installer requires an explicit team and physical device and always signs Release', () => {

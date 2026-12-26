@@ -2,7 +2,9 @@
 
 The iPhone app shows sample financial data and a separate view of connected accounts. Open **View connected activity** from Accounts or Transactions to see the latest 25 synchronized transactions. Connected balances are snapshots taken at discovery. Home, Budget and editable activity remain fictional.
 
-Development uses Plaid Sandbox. Connect and renew access from your Mac through Plaid Hosted Link. Follow [the hosted setup and Chase approval procedure](docs/chase.md). Production linking is off by default.
+**The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
+
+Use Plaid Sandbox for local development. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
 
 ## Run Supabase locally
 
@@ -47,7 +49,7 @@ After sign-in, open a sample account from **Home** or a category from **Budget**
 
 ## Install the independent iPhone Release
 
-Use the hosted Supabase project even for a standalone Sandbox build. Complete [hosted setup](docs/chase.md#hosted-sandbox-setup) first. A loopback or LAN URL would leave the app dependent on your Mac.
+Use the existing hosted Supabase project for the standalone Release. A loopback or LAN URL would leave the app dependent on your Mac. Only follow [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) when provisioning a separate project.
 
 1. Install Xcode with iOS support and CocoaPods. On the Mac select the Node version in `.nvmrc`. In Xcode → Settings → Accounts add your free Apple Account and select your Personal Team. Create an Apple Development certificate under Manage Certificates if needed. Use the 10-character Team ID from Xcode's account/signing details. You can also select the Personal Team for the app target in Xcode and look up the resolved DEVELOPMENT_TEAM build setting.
 2. Connect the unlocked phone by USB, trust the Mac, enable Developer Mode in Settings → Privacy & Security and follow the restart prompt. Wait for pairing to finish in Xcode's Devices and Simulators or Device Hub. Copy the physical phone's Identifier (UDID). Keep the same team and bundle ID `com.pranav-j4.personal-finance` for every install.
@@ -60,6 +62,12 @@ node scripts/install-iphone.mjs
 
 4. Allow Xcode to register the device and manage profiles. If signing fails, open `mobile/ios/PersonalFinance.xcworkspace`, select the app target → Signing & Capabilities → Automatically manage signing and the same Personal Team. Remove a stale Associated Domains capability if present from an older generated project. Fix signing before retrying. If iOS asks, trust the developer under Settings → General → VPN & Device Management.
 5. Launch the app directly from the Home Screen. Open the sign-in email link on that iPhone. Shut down Metro and the Mac, switch to cellular, force-quit, reopen and check Accounts. The Release embeds its JavaScript and needs no Expo Go or development server. Network access to hosted Supabase remains necessary for sign-in and fresh data. There is no PWA in this release.
+
+### Hosted sign-in
+
+Use the owner's existing email address on both devices. A dedicated Gmail account sends the links through [Supabase custom SMTP](docs/chase.md#hosted-sign-in-and-email-delivery). The hosted project allows **60 emails per hour** across devices with **60 seconds between requests** for the same user.
+
+Open each link on the device that requested it. On the Mac, keep Terminal open and click the newest link within five minutes. Both `connect` and `reauth` check status after sign-in. A separate `status --hosted` requests another email. If delivery fails, check the [email settings and Auth logs](docs/chase.md#hosted-sign-in-and-email-delivery) before retrying.
 
 ## Weekly renewal and wireless installation
 
@@ -140,6 +148,6 @@ When finished with local Supabase, run `npx --yes supabase@3.5.0 stop`.
 
 ## Hosted Supabase
 
-For a hosted owner sign-in, apply the migrations to the intended Supabase project. In its Auth settings, disable public and anonymous signup, configure email delivery, and allow `personalfinance://auth-callback` as a redirect URL. Create and confirm the owner user in Authentication, then set the project's URL and publishable key in the app environment.
+For a new hosted project, follow the [setup guide](docs/chase.md#hosted-sandbox-setup) and configure [email delivery and sign-in redirects](docs/chase.md#hosted-sign-in-and-email-delivery). The app uses the project URL and publishable key.
 
 See [the architecture roadmap](docs/architecture.md#44-initial-implementation-roadmap) for project scope.

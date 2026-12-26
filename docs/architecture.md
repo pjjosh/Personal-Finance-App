@@ -680,9 +680,16 @@ Cron → single-use worker ticket → /link/token/get → server exchange
 Encrypted Item checkpoint → account discovery → transaction queue
 ```
 
-The server chooses the environment and requires explicit mode confirmation. Production requires the configured owner, exact hosted webhook and worker URLs, an explicit new-link switch and an available live reservation. The only approved implementation target for eventual activation is one Chase Item. Actual activation requires owner approval after Sandbox validation.
+The hosted project synchronizes an existing Chase Item in Production. Local development uses Sandbox. The server chooses the environment and checks the owner, worker URL and webhook URL. The Mac requires an explicit confirmation phrase for Production.
 
-One open session per user and environment serializes authorization. The server matches the verified webhook by link-token digest and validates the finished session with Plaid. A minute worker also polls while awaiting completion. Multiple results, uncertain exchanges and conflicting state fail closed. Before exchange, the database checks for an existing institution and reserves the claim. Account discovery independently checks the institution. Once the encrypted Item is committed, retries perform discovery only.
+Initial activation requires Sandbox validation and two separate owner approvals.
+
+1. **Prepare Production.** Switch the hosted Edge Functions and transaction worker to Production together. Keep `PLAID_PRODUCTION_LINKING_ENABLED=false` and preserve the encryption key and Sandbox records.
+2. **Authorize Chase.** After owner sign-in, briefly enable new linking for the first connection. The database allows one Production claim and Item per owner. The server checks Chase (`ins_56`) before exchange and again during account discovery. Once the server saves the encrypted Item, turn new linking off and verify the initial import.
+
+The switch controls creation of new Production Items, including the initial Link session and token exchange. With the switch off, account discovery can resume from a saved Item, signed webhooks can queue synchronization, and the owner can renew access through update mode. See the [Chase operating guide](chase.md).
+
+One open session per user and environment serializes authorization. The server matches the verified webhook by link-token digest and validates the finished session with Plaid. A scheduled worker also polls once a minute while awaiting completion. Multiple results, uncertain exchanges and conflicting state fail closed. Before exchange, the database checks for an existing institution and reserves the claim. Account discovery independently checks the institution. Once the encrypted Item is committed, retries perform discovery only.
 
 Update mode binds the session to an existing owner and environment scoped Item. It uses the original encrypted credential without requesting new products or exchanging tokens. Successful reauthentication refreshes provider-owned account data, preserves user edits and requeues the original transaction cursor.
 
@@ -1274,7 +1281,11 @@ Server-side privileged functions may use server credentials but must carefully r
 
 # 36. Mobile Authentication
 
-Supabase Auth uses a PKCE email link on iPhone and a one-time email code for the Mac utility. Public signup and anonymous access stay disabled. The Mac keeps its session in memory and signs out with local scope. The phone uses device-bound keychain material to protect the session in AsyncStorage. Server authorization and RLS remain mandatory.
+Supabase Auth uses PKCE email links for the iPhone and hosted Mac utility. A dedicated Gmail account delivers the links through [custom SMTP](chase.md#hosted-sign-in-and-email-delivery). The owner signs in with the existing Supabase Auth address. The hosted project allows 60 emails per hour across devices and applies a 60-second cooldown per user. Public signup and anonymous access stay disabled.
+
+The Mac listens on `127.0.0.1:54287` for up to five minutes, exchanges the single-use code with its in-memory verifier and closes the listener. For the first Production connection, the signed-in utility can wait another ten minutes for linking to be enabled. It rechecks server status before asking for confirmation. The Mac keeps its session in memory and signs out with local scope so the iPhone stays signed in. The local Mac utility uses a numeric code from Mailpit.
+
+The iPhone uses device-bound keychain material to protect the session in AsyncStorage. Server authorization and RLS remain mandatory.
 
 The native iPhone Release embeds its JavaScript bundle. Local Xcode Personal Team signing requires periodic in-place renewal. Plaid authorization needs no iPhone Associated Domains entitlement or native Link library. Keep platform APIs in the existing authentication/storage modules and installation tools. Keep financial logic, repositories and backend contracts independent of signing and browser behavior. Expo Web and PWA support remain deferred.
 
@@ -1532,23 +1543,19 @@ Build:
 
 ## Iteration 5
 
-Real Chase connection.
-
-The Chase-only Production path stays disabled pending Sandbox acceptance and explicit approval.
+**Complete.** The owner authorized Chase in Production and verified connected accounts and activity on the iPhone. Hosted synchronization remains active with new linking disabled.
 
 ---
 
 ## Iteration 5.1
 
-Use Plaid Hosted Link and retain the native iPhone application.
+**Complete.** Plaid Hosted Link handles desktop OAuth while the iPhone retains the native Expo application.
 
-* Authenticate the owner on Mac, complete desktop OAuth and recover signed sessions through the backend.
-* Prevent duplicate exchange and reuse the existing Item in update mode.
-* Install and renew a bundled Release through Xcode Personal Team signing.
-* Keep hosted sync independent of client availability and stay within the existing free services.
-* Verify Sandbox authorization, reauthentication, recovery and regression tests. Confirm the signed phone installation and hosted setup separately before any live activation.
+* Sandbox validation covered linking, reauthentication on the original Item, signed webhooks, background sync and duplicate prevention. Regression tests covered session recovery and Production safeguards.
+* The owner installed a bundled Release with Xcode Personal Team signing and verified operation without Metro or a running Mac. The installer supports in-place renewal.
+* After separate approvals for Production configuration and Chase linking, the server encrypted the Item credential, registered the webhook and completed the initial import. New linking was disabled again.
 
-See [the installation guide](../README.md#install-the-independent-iphone-release) and [the activation gate](chase.md). Iteration 6 remains future work.
+See [iPhone installation and renewal](../README.md#install-the-independent-iphone-release) and [Chase reauthentication](chase.md#renew-chase-access). Iteration 6 remains future work.
 
 ---
 

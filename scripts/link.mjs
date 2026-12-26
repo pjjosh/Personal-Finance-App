@@ -3,7 +3,10 @@ import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { signInOnMac } from './mac-auth.mjs';
 import { readConfig } from './config.mjs';
+
+class SignInLimitError extends Error {}
 
 const messages = {
   creating: 'Preparing a session.',
@@ -37,6 +40,14 @@ export async function link({ config, action, ask, show, open = openHosted, pause
       headers: { apikey: key, 'Content-Type': 'application/json', ...(jwt && { Authorization: 'Bearer ' + jwt }) },
       body: JSON.stringify(data),
     });
+    if (response.status === 429 && path.startsWith('/auth/v1/otp?')) {
+      // Only show local guidance. Auth response bodies can contain sensitive details.
+      const error = await response.json().catch(() => null);
+      const code = error?.error_code ?? error?.code;
+      throw new SignInLimitError(code === 'over_email_send_rate_limit'
+        ? 'Supabase reached its email limit. Wait up to an hour, then retry this command once. Skip status because it also requests an email.'
+        : 'Supabase temporarily limited sign-in requests. Wait before retrying. Skip status because it also requests an email.');
+    }
     if (!response.ok) throw Error('Request failed');
     return response.status === 204 ? null : response.json();
   }
@@ -44,13 +55,43 @@ export async function link({ config, action, ask, show, open = openHosted, pause
   const status = () => invoke({ action: 'status' });
   show('Signing in to ' + url);
   const email = (await ask('Owner email')).trim();
-  await post('/auth/v1/otp', { email, create_user: false });
-  const token = (await ask('Email code (hidden)', true)).trim();
-  const auth = await post('/auth/v1/verify', { type: 'email', email, token });
+  let auth;
+  if (url === 'http://127.0.0.1:54321') {
+    await post('/auth/v1/otp', { email, create_user: false });
+    const token = (await ask('Mailpit code (hidden)', true)).trim();
+    auth = await post('/auth/v1/verify', { type: 'email', email, token });
+  } else {
+    try {
+      auth = await signInOnMac(email, post, show);
+    } catch (error) {
+      if (!(error instanceof SignInLimitError)) throw error;
+      show(error.message);
+      return false;
+    }
+  }
   if (!auth.access_token) throw Error('Sign-in failed');
   jwt = auth.access_token;
   try {
-    const { mode, configured, items, latest, busy, enabled } = await status();
+    let state = await status();
+    // Sign in before the first Production window opens. Only the server can enable linking.
+    if (action === 'connect' && state.mode === 'production' && state.configured &&
+        state.enabled === false && !state.busy && !state.latest && state.items?.length === 0) {
+      show('Signed in. Chase linking is disabled. Keep this terminal open for up to 10 minutes.');
+      const timeout = AbortSignal.timeout(10 * 60 * 1000);
+      try {
+        await ask('Press Enter after linking is enabled', false, timeout);
+      } catch (error) {
+        if (!timeout.aborted) throw error;
+        show('Wait expired. No Chase connection was started.');
+        return false;
+      }
+      state = await status();
+      if (state.mode !== 'production' || state.items?.length !== 0 || state.latest) {
+        show('Connection status changed. Check the existing session before proceeding.');
+        return false;
+      }
+    }
+    const { mode, configured, items, latest, busy, enabled } = state;
     if (!['sandbox', 'production'].includes(mode)) throw Error('Invalid environment');
     show('Plaid ' + mode);
     items.forEach((item, i) => show((i + 1) + '. ' + item.name.replace(/[\p{C}]/gu, '') +
@@ -105,10 +146,10 @@ async function main() {
   let hidden = false;
   const output = new Writable({ write(chunk, _, done) { if (!hidden) process.stdout.write(chunk); done(); } });
   const rl = createInterface({ input: process.stdin, output, terminal: true, historySize: 0 });
-  const ask = async (label, mask = false) => {
+  const ask = async (label, mask = false, signal) => {
     process.stdout.write(label + ' > ');
     hidden = mask;
-    const answer = await rl.question('');
+    const answer = await rl.question('', { signal });
     hidden = false;
     if (mask) console.log();
     return answer;
@@ -116,7 +157,7 @@ async function main() {
   try {
     if (!await link({ config: readConfig(flag === '--hosted'), action, ask, show: console.log })) process.exitCode = 1;
   } catch {
-    console.error('Check the selected environment file, email code and backend. Run status before retrying.');
+    console.error('Check the selected environment file, email sign-in and backend. If Plaid opened, check the session before starting another link.');
     process.exitCode = 1;
   } finally { rl.close(); }
 }
