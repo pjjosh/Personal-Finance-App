@@ -1,0 +1,121 @@
+import { supabase } from '../lib/supabase';
+import { type ConnectionMode, getConnectedAccounts, provider } from './connected-accounts';
+
+export type Entry = {
+  id: string;
+  account: string;
+  account_id: string;
+  date: string;
+  amount: string;
+  currency: string;
+  pending: boolean;
+  merchant: string;
+  original_merchant: string | null;
+  override: string | null;
+  description: string | null;
+  note: string | null;
+  category_id: string | null;
+  category: string | null;
+  category_source: string | null;
+  flow: string;
+  cashflow_source: string;
+  transfer_group_id: string | null;
+  transfer_conflict: boolean;
+  updated_at: string;
+  review: boolean;
+};
+
+export const ruleKinds = {
+  merchant_exact: 'Merchant is',
+  merchant_contains: 'Merchant contains',
+  description_contains: 'Description contains',
+  account: 'Account is',
+};
+
+export type Rule = {
+  id: string;
+  rule_type: keyof typeof ruleKinds;
+  match_value: string | null;
+  account_id: string | null;
+  category_id: string;
+  priority: number;
+  is_active: boolean;
+  updated_at: string;
+};
+
+function client() {
+  if (!supabase) throw new Error('Supabase unavailable');
+  return supabase;
+}
+
+function entries(mode: ConnectionMode) {
+  return client().from('connected_ledger').select('*').eq('provider', provider(mode));
+}
+
+export const pageSize = 25;
+export async function getActivity(mode: ConnectionMode, signal: AbortSignal, page: number, review: boolean) {
+  let query = entries(mode);
+  if (review) query = query.eq('review', true);
+  const { data, error } = await query.order('date', { ascending: false }).order('id', { ascending: false })
+    .range(page * pageSize, (page + 1) * pageSize).abortSignal(signal)
+    .overrideTypes<Entry[], { merge: false }>();
+  if (error) throw error;
+  return data;
+}
+
+async function categories(signal: AbortSignal) {
+  const { data, error } = await client().from('categories').select('id,name').order('name')
+    .abortSignal(signal).overrideTypes<{ id: string; name: string }[], { merge: false }>();
+  if (error) throw error;
+  return data.map(({ id, name }) => ({ value: id, label: name }));
+}
+
+async function entryById(mode: ConnectionMode, signal: AbortSignal, id: string) {
+  const { data, error } = await entries(mode).eq('id', id).abortSignal(signal).maybeSingle<Entry>();
+  if (error) throw error;
+  return data;
+}
+
+export async function getDetail(mode: ConnectionMode, signal: AbortSignal, id: string) {
+  const entry = await entryById(mode, signal, id);
+  if (!entry) return null;
+  const options = await categories(signal);
+  let related: Entry[] = [];
+  if (entry.transfer_group_id) {
+    const { data, error } = await entries(mode).eq('transfer_group_id', entry.transfer_group_id)
+      .neq('id', id).abortSignal(signal).overrideTypes<Entry[], { merge: false }>();
+    if (error) throw error;
+    related = data;
+  } else {
+    const { data, error } = await client().from('transfer_candidates').select('incoming_id,outgoing_id')
+      .eq('provider', provider(mode)).or(`outgoing_id.eq.${entry.id},incoming_id.eq.${entry.id}`)
+      .abortSignal(signal).overrideTypes<{ incoming_id: string; outgoing_id: string }[], { merge: false }>();
+    if (error) throw error;
+    if (data.length) {
+      const ids = data.map((pair) => pair.incoming_id === id ? pair.outgoing_id : pair.incoming_id);
+      const result = await entries(mode).in('id', ids).abortSignal(signal).overrideTypes<Entry[], { merge: false }>();
+      if (result.error) throw result.error;
+      related = result.data;
+    }
+  }
+  return { entry, options, related };
+}
+
+export async function getRules(mode: ConnectionMode, signal: AbortSignal, id?: string) {
+  const [options, accounts, result, source] = await Promise.all([
+    categories(signal), getConnectedAccounts(mode, signal),
+    client().from('category_rules').select('*').eq('provider', provider(mode))
+      .order('priority').order('created_at').order('id').abortSignal(signal).overrideTypes<Rule[], { merge: false }>(),
+    id ? entryById(mode, signal, id) : null,
+  ]);
+  if (result.error) throw result.error;
+  return { options, accounts: accounts.map((a) => ({ value: a.id, label: a.name })), rules: result.data, source };
+}
+
+export async function saveLedger(mode: ConnectionMode, action: 'edit' | 'confirm' | 'reject' | 'unlink' | 'save_rule' | 'delete_rule',
+  target: Entry | Rule | null, data: Record<string, unknown> = {}) {
+  const result = await client().functions.invoke('ledger-actions', {
+    body: { action, mode, id: target?.id ?? null, version: target?.updated_at ?? null, data },
+  });
+  if (result.error || result.data?.saved !== true) throw new Error('Save failed');
+}

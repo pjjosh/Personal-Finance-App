@@ -5,7 +5,13 @@ import { renderRouter, screen } from 'expo-router/testing-library';
 
 import { getLinkState } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
-import { getConnectedAccounts, getRecentTransactions } from '../src/repositories/connected-accounts';
+import { getConnectedAccounts } from '../src/repositories/connected-accounts';
+import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src/repositories/ledger';
+
+jest.mock('../src/repositories/ledger', () => ({
+  ...jest.requireActual('../src/repositories/ledger'),
+  getActivity: jest.fn(), getDetail: jest.fn(), getRules: jest.fn(), saveLedger: jest.fn(),
+}));
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -16,7 +22,6 @@ jest.mock('../src/features/connect/link-service', () => ({
 jest.mock('../src/repositories/connected-accounts', () => ({
   ...jest.requireActual('../src/repositories/connected-accounts'),
   getConnectedAccounts: jest.fn(),
-  getRecentTransactions: jest.fn(),
 }));
 
 jest.mock('../src/lib/supabase', () => ({
@@ -49,7 +54,7 @@ beforeEach(() => {
   jest.mocked(auth.getSession).mockResolvedValue({ data: { session }, error: null });
   jest.mocked(getLinkState).mockResolvedValue({ mode: 'sandbox', enabled: true, linked: false, busy: false, review: false, needsAttention: false });
   jest.mocked(getConnectedAccounts).mockResolvedValue([]);
-  jest.mocked(getRecentTransactions).mockResolvedValue([]);
+  jest.mocked(getActivity).mockResolvedValue([]);
   jest.mocked(auth.onAuthStateChange).mockImplementation((callback) => {
     emitAuth = callback;
     return { data: { subscription: { id: 'test', callback, unsubscribe: jest.fn() } } };
@@ -254,16 +259,13 @@ test('stores the same transfer link decision on both sample entries', async () =
   expect(await screen.findByText('View linked transfer')).toBeVisible();
 });
 
-test('shows Chase snapshots and read-only activity independently of sample transactions', async () => {
+test('shows Chase snapshots and connected activity independently of sample transactions', async () => {
   jest.mocked(getLinkState).mockResolvedValue({ mode: 'production', enabled: false, linked: true, busy: false, review: false, needsAttention: false });
   jest.mocked(getConnectedAccounts).mockResolvedValue([{
     id: 'real', name: 'Connected card', institution: 'Chase', asOf: '2026-12-19T12:00:00Z',
     balanceMinor: '-5678', currency: 'USD',
   }]);
-  jest.mocked(getRecentTransactions).mockResolvedValue([{
-    id: 'live-1', account: 'Connected card', date: '2026-12-19', merchant: 'Linked purchase',
-    amountMinor: '-1234', currency: 'USD', pending: true,
-  }]);
+  jest.mocked(getActivity).mockResolvedValue([connected]);
   await renderRouter('./app', { initialUrl: '/accounts' });
   await act(() => emitAuth('INITIAL_SESSION', session));
   expect(await screen.findByText('Connected card')).toBeVisible();
@@ -275,8 +277,8 @@ test('shows Chase snapshots and read-only activity independently of sample trans
   expect(await screen.findByText('Linked purchase')).toBeVisible();
   expect(screen.getByText('-$12.34')).toBeVisible();
   expect(screen.getByText('Pending')).toBeVisible();
-  expect(screen.queryByRole('link')).toBeNull();
-  expect(getRecentTransactions).toHaveBeenCalledWith('production', expect.anything());
+  expect(screen.getByRole('link', { name: /^Linked purchase,/ })).toBeVisible();
+  expect(getActivity).toHaveBeenCalledWith('production', expect.anything(), 0, false);
 });
 
 test('offers repair for an existing Chase Item with new connections disabled', async () => {
@@ -288,4 +290,74 @@ test('offers repair for an existing Chase Item with new connections disabled', a
   await userEvent.setup().press(await screen.findByText('Renew access on Mac'));
   expect(await screen.findByText('node scripts/link.mjs reauth')).toBeVisible();
   expect(screen.queryByText('node scripts/link.mjs connect')).toBeNull();
+});
+
+const connected: Entry = {
+  id: 'live-1', account: 'Connected card', account_id: 'card', date: '2026-12-19', merchant: 'Linked purchase',
+  amount: '-1234', currency: 'USD', pending: true, original_merchant: 'Linked purchase', override: null,
+  note: null, description: 'Cafe', flow: 'expense', category: 'Dining', category_id: 'dining',
+  category_source: 'provider', cashflow_source: 'provider', transfer_group_id: null, transfer_conflict: false,
+  updated_at: '2026-12-19T12:00:00Z', review: false,
+};
+const options = [{ value: 'dining', label: 'Dining' }, { value: 'groceries', label: 'Groceries' }];
+
+test('connected edits keep drafts on failure and reload saved owner data', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getActivity).mockResolvedValue([connected]);
+  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
+  jest.mocked(saveLedger).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/connected-activity' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await user.press(await screen.findByRole('link', { name: /^Linked purchase,/ }));
+  await fireEvent.changeText(await screen.findByLabelText('Note'), 'Saved note');
+  await user.press(screen.getByRole('button', { name: 'Groceries' }));
+  await user.press(screen.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByDisplayValue('Saved note')).toBeVisible();
+  jest.mocked(getDetail).mockResolvedValue({
+    entry: { ...connected, updated_at: 'later', note: 'Saved note', category_source: 'manual', category: 'Groceries', category_id: 'groceries' },
+    related: [], options,
+  });
+  await user.press(screen.getByRole('button', { name: 'Save changes' }));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'edit', connected,
+    { category: 'groceries', flow: 'auto', merchant: '', note: 'Saved note' });
+  expect(await screen.findByText('Expense · Groceries')).toBeVisible();
+  expect(screen.getByDisplayValue('Saved note')).toBeVisible();
+});
+
+test('creates an ordered category rule from the original merchant', async () => {
+  jest.mocked(getRules).mockResolvedValue({ options, rules: [], accounts: [], source: connected });
+  await renderRouter('./app', { initialUrl: '/category-rules?source=live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByDisplayValue('Linked purchase')).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Priority'), '5');
+  await userEvent.setup().press(screen.getByRole('button', { name: 'Save rule' }));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'save_rule', null, {
+    account: null, term: 'Linked purchase', priority: 5, category: 'dining', active: true, kind: 'merchant_exact',
+  });
+  expect(await screen.findByText('Rules updated.')).toBeVisible();
+});
+
+test('reviews a posted transfer suggestion and protects a dirty draft', async () => {
+  const user = userEvent.setup();
+  const entry = { ...connected, pending: false, review: true, flow: 'adjustment', cashflow_source: 'possible_transfer' };
+  const other = { ...entry, id: 'other', account: 'Checking', merchant: 'Matching entry', amount: '1234' };
+  jest.mocked(getActivity).mockResolvedValue([entry]);
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [other], options });
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/connected-activity' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await user.press(await screen.findByRole('button', { name: 'Needs review' }));
+  expect(getActivity).toHaveBeenCalledWith('sandbox', expect.anything(), 0, true);
+  await user.press(await screen.findByRole('link', { name: /^Linked purchase,/ }));
+  await fireEvent.changeText(await screen.findByLabelText('Note'), 'Draft');
+  expect(screen.getByRole('button', { name: 'Confirm transfer' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('Note'), '');
+  jest.mocked(getDetail).mockResolvedValue({
+    entry: { ...entry, updated_at: 'after', transfer_group_id: entry.id, flow: 'transfer', cashflow_source: 'manual' },
+    related: [other], options,
+  });
+  await user.press(screen.getByRole('button', { name: 'Confirm transfer' }));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'confirm', entry, { other: other.id, otherVersion: other.updated_at });
+  expect(await screen.findByText('Linked transfer')).toBeVisible();
 });
