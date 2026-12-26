@@ -25,6 +25,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="connected-activity" options={detailOptions} />
           <Stack.Screen name="connected-transaction/[id]" options={detailOptions} />
+          <Stack.Screen name="budget-category/[id]" options={detailOptions} />
           <Stack.Screen name="category-rules" options={detailOptions} />
           <Stack.Screen name="connect/index" options={detailOptions} />
           <Stack.Screen name="account/[id]" options={detailOptions} />

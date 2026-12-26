@@ -1,10 +1,87 @@
 # Personal Finance App
 
-The iPhone app shows sample financial data and a separate view of connected accounts. Open **View connected activity** from Accounts or Transactions to see the latest 25 synchronized transactions. Connected balances are snapshots taken at discovery. Home, Budget and editable activity remain fictional.
+**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. The main Transactions feed, sample accounts, net worth, recent and upcoming sample activity remain separate. Connected balances are snapshots taken at discovery. See [Iteration 7 setup](#iteration-7-setup) before installing this build.
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
-Use Plaid Sandbox for local development. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 7 setup
+
+### Existing Chase installation
+
+Apply the backend update before installing the iPhone build. The migration automatically calculates historical totals from the classified ledger. Keep the existing secrets, transaction cursor, worker and `PLAID_PRODUCTION_LINKING_ENABLED=false`. No manual backfill, new Plaid product or Chase authorization is needed for a project current through Iteration 6.
+
+1. Once the hosted update is authorized, use Node 24 at the repository root. Check that the linked project is the intended hosted project. Preview the migration.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote --dry-run
+   ```
+
+   Expect only `20261226000300_budgeting.sql`. Review any other pending changes before proceeding.
+
+2. Apply the migration, then deploy both authenticated functions to the same project.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote
+   npx --yes supabase@3.5.0 functions deploy budget-actions
+   npx --yes supabase@3.5.0 functions deploy ledger-actions
+   ```
+
+3. Connect and unlock the existing iPhone. With the existing Release configuration and signing team, run `node scripts/install-iphone.mjs` for an [in-place install](#install-the-independent-iphone-release).
+4. Compare **Home → This month** with **Budget** for the same month. Open an unbudgeted category and compare its posted and pending totals with the contributing rows. Use **Create budget** to enter your intended targets. All saved edits on this phone affect the hosted data.
+
+### Local Sandbox
+
+With the local stack running, apply `npx --yes supabase@3.5.0 migration up --local`. Restart the stack with the default `stop` and `start` commands in [local Sandbox upgrade](#optional-local-sandbox-upgrade) to load the new function configuration. Older imports that predate classification also need the [Iteration 6 backfill](#iteration-6-setup). Use a disposable local database for the full test suite. Some linking tests assume an empty initial database.
+
+### Monthly budgeting
+
+- The current month follows the profile timezone. The ledger date assigns each transaction to a calendar month. Totals use the profile currency and active, visible connected accounts in the selected environment.
+- Use **Create budget** or **Edit budget** to allocate targets to Fixed, Flexible or Goals. **Copy previous month** is available when the previous month has a plan and the selected month is empty of targets. There is no automatic rollover. Deleting a budget preserves all transactions.
+- Posted income less net posted spending gives savings. The savings rate is unavailable when income is zero or negative. Unallocated budget is posted income less all targets. Pending expenses count toward commitments and remaining amounts. Positive expenses reduce spending in their recorded category.
+- **Unbudgeted** includes spending without a target. Tap a category to open contributing transactions. Use **Exclude from budget and savings** on a connected transaction to omit it from totals. To restore it, open **View connected activity** and turn the switch off.
+- Saving requires a connection. If a save fails, retry with the draft intact or cancel to reload the current version. Budget targets never change during transaction synchronization.
+
+## Iteration 6 setup
+
+The existing Production project already has the Iteration 6 migrations, Edge Function and initial historical backfill. For the current build, follow [Iteration 7 setup](#iteration-7-setup).
+
+The connected screens require both new migrations and the authenticated `ledger-actions` Edge Function. Existing installations need no new secrets, Plaid products, bank authorization or cursor reset. The original worker calls the updated database function automatically.
+
+### Optional local Sandbox upgrade
+
+The simulator uses local Supabase Auth. Choose an existing user in [local Studio](http://127.0.0.1:54323/project/default/auth/users) and open [Mailpit](http://127.0.0.1:54324) in simulator Safari for the sign-in link. The installed iPhone Release uses your hosted account and normal email inbox.
+
+1. With Docker running and Node set to the version in `.nvmrc`, use the following commands from the repository root. The default stop preserves the local database. A restart loads the new function configuration.
+
+   ```sh
+   npx --yes supabase@3.5.0 stop
+   npx --yes supabase@3.5.0 start
+   npx --yes supabase@3.5.0 migration up --local
+   ```
+
+2. For existing imports, run [backfill_ledger.sql](supabase/snippets/backfill_ledger.sql) in local Studio's SQL editor. It processes the worker's configured environment in batches of 250 within one transaction. It is safe to repeat. The final count for `missing_category` should be zero. Unclassified entries can still need manual review. A new import is classified during sync.
+3. Run the app against local Supabase. Open **View connected activity**, save a note and a category, refresh and reopen the entry. Choose **Automatic** to clear an override. Create a rule from an entry, change its priority and disable it. Check **Needs review** for a suggested transfer and confirm or reject it. Verify that edits survive a subsequent Sandbox sync.
+
+### Existing hosted installation
+
+After local migration checks and authorization to update the hosted project, verify the linked project reference. Preview the migrations with `npx --yes supabase@3.5.0 db push --remote --dry-run`. The CLI defaults to the local database. For a project current through Iteration 5.1, expect `20261226000100_financial_intelligence.sql`, `20261226000200_ledger_actions.sql` and `20261226000300_budgeting.sql`. Review any other pending changes separately.
+
+```sh
+npx --yes supabase@3.5.0 db push --remote
+npx --yes supabase@3.5.0 functions deploy ledger-actions
+npx --yes supabase@3.5.0 functions deploy budget-actions
+```
+
+Run [backfill_ledger.sql](supabase/snippets/backfill_ledger.sql) in the intended hosted SQL editor and check the counts. Leave the worker environment, encryption key and disabled Production linking switch unchanged. Use the [existing in-place installation](#install-the-independent-iphone-release) to bundle the new mobile code. Do not reset the hosted database or reconnect Chase.
+
+### How the connected ledger works
+
+- Category rules match original merchant, description or account. Matching ignores case and repeated whitespace. Lower priority numbers win, then creation time and ID. Changes apply to history. A manual category wins until cleared.
+- Category and cashflow are independent. A positive expense represents a refund. Unclear transactions can be reviewed and assigned a type manually.
+- Only posted entries can be paired. Equal and opposite amounts in the same currency, on distinct owned accounts, within three calendar days can be suggested. Automatic links also require unique matches and corroborating evidence. A clear card payment can stand alone. Unlinking leaves both sides marked as transfers until edited.
+- Saving requires a connection. If a sync or another edit changed the entry, refresh before trying again. A replacement posting inherits pending edits once. A split posting with multiple candidates leaves edits on the original record for safety.
 
 ## Run Supabase locally
 
@@ -37,7 +114,7 @@ For a physical iPhone, connect it to the same network as the Mac, set `EXPO_PUBL
 
 On the sign-in screen, enter the owner's email and request a link. Open the message in Mailpit (local port `54324`) and open the link in the simulator or on the iPhone that requested it. If iOS asks to open Personal Finance, tap **Open**. For a physical iPhone, open Mailpit using the Mac's LAN IP and replace the loopback host in the verification link with the Mac's LAN IP if needed. Keep the link's path and query intact.
 
-After sign-in, open a sample account from **Home** or a category from **Budget**. Try editing a sample transaction and check the updated feed and budget. Relaunch the app to check that the session persists and the sample transaction resets, then use **Settings → Sign out** to return to sign-in.
+After sign-in, open a sample account from **Home**. Try editing a sample transaction and check that the sample feed updates while the connected budget stays unchanged. Relaunch the app to check that the session persists and the sample transaction resets, then use **Settings → Sign out** to return to sign-in.
 
 ## Connect a Plaid Sandbox institution
 

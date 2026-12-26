@@ -15,7 +15,7 @@ export function flowLabel(entry: Entry) {
 }
 
 export function EntryRow({ entry }: { entry: Entry }) {
-  const badge = [entry.pending && 'Pending', entry.review && 'Review'].filter(Boolean).join(' · ');
+  const badge = [entry.pending && 'Pending', entry.excluded_from_budget && 'Excluded', entry.review && 'Review'].filter(Boolean).join(' · ');
   return <Row title={entry.merchant} subtitle={[entry.date, entry.account, flowLabel(entry),
     entry.category !== 'Uncategorized' && entry.category].filter(Boolean).join(' · ')}
     badge={badge || undefined} value={formatBalance(entry.amount, entry.currency)}

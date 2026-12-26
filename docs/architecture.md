@@ -1555,34 +1555,30 @@ Build:
 * The owner installed a bundled Release with Xcode Personal Team signing and verified operation without Metro or a running Mac. The installer supports in-place renewal.
 * After separate approvals for Production configuration and Chase linking, the server encrypted the Item credential, registered the webhook and completed the initial import. New linking was disabled again.
 
-See [iPhone installation and renewal](../README.md#install-the-independent-iphone-release) and [Chase reauthentication](chase.md#renew-chase-access). Iteration 6 remains future work.
+See [iPhone installation and renewal](../README.md#install-the-independent-iphone-release) and [Chase reauthentication](chase.md#renew-chase-access). Iteration 6 rollout is documented in the [setup guide](../README.md#iteration-6-setup).
 
 ---
 
 ## Iteration 6
 
-Financial intelligence.
+The hosted project has both financial intelligence migrations and the authenticated `ledger-actions` function. The initial Production backfill processed 333 transactions on December 26, 2026. See [setup and historical backfill](../README.md#iteration-6-setup).
 
-Build:
-
-* categorization
-* category rules
-* pending reconciliation
-* transfer detection
-* credit-card payment detection
+* Postgres serializes owner edits and sync writes on the profile row. The service-only sync wrapper runs ordered provider writes, reconciles explicit pending references, classifies activity and matches transfers in the same database transaction as cursor advancement.
+* The private provider adapter maps stored signals to category keys and cashflow evidence. Rules are scoped by owner and environment. Original merchant or description matches use normalized literal text. Priority, creation time and ID break ties in ascending order.
+* Transfers and card payments use exact minor units, account types, evidence and a three-day window. A stable group uses the outgoing transaction ID. Rejections persist, and inconsistent manual pairs are flagged for review.
+* The authenticated `ledger-actions` Edge Function checks identity, environment and edit versions before applying owner changes through restricted database functions. The iPhone reads the paginated `connected_ledger` view with caller RLS. Connected screens are separate from sample activity.
 
 ---
 
 ## Iteration 7
 
-Budgeting.
+Monthly budgeting. See [setup and rollout](../README.md#iteration-7-setup).
 
-Build:
-
-* monthly budgets
-* summaries
-* savings calculations
-* category drill-down
+* Supabase stores month-specific targets in `budgets` and `budget_lines`. The owner can create, replace, explicitly copy or delete targets via `budget-actions`. The server validates ownership, environment, currency and the expected plan version under the profile lock.
+* Statement triggers rebuild affected calendar months, including old and new dates, after ledger changes. Account visibility changes also refresh affected months. The migration backfills existing classified activity. All derived data stays in the same transaction as the underlying write.
+* The caller-RLS `get_budget_month` function supplies Home and Budget from `monthly_summaries`, `monthly_category_summaries` and targets. The current month uses the profile timezone. Reports use the profile currency. Currency totals never mix.
+* `budget_entries` uses visible active accounts, resolved classifications, transaction dates and the owner exclusion flag. Posted income minus net posted expenses determines savings. Positive expenses reduce spending. Pending expenses affect commitments only. A nonpositive income has no savings rate.
+* Category detail pages query the expense rows from that same view and open connected transaction detail. Exclusions edited via `ledger-actions` apply to income and expenses. Categories with spending but no target remain visible.
 
 ---
 

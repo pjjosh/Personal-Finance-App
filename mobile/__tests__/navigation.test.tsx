@@ -5,8 +5,22 @@ import { renderRouter, screen } from 'expo-router/testing-library';
 
 import { getLinkState } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
+import { type BudgetMonth, getBudgetMonth, getBudgetActivity, changeBudget } from '../src/repositories/budgets';
 import { getConnectedAccounts } from '../src/repositories/connected-accounts';
 import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src/repositories/ledger';
+
+jest.mock('../src/repositories/budgets', () => ({
+  ...jest.requireActual('../src/repositories/budgets'),
+  getBudgetMonth: jest.fn(), getBudgetActivity: jest.fn(), changeBudget: jest.fn(),
+}));
+
+const december: BudgetMonth = {
+  month: '2026-12-01', currency: 'USD', version: null, canCopy: false,
+  income: '400000', posted: '0', pending: '1234', saved: '400000', rate: '10000',
+  target: '0', committed: '1234', unallocated: '400000', progress: null,
+  categories: [{ id: 'dining', key: 'dining', name: 'Dining', section: null, target: null,
+    posted: '0', pending: '1234', remaining: null, progress: null, entries: 1 }],
+};
 
 jest.mock('../src/repositories/ledger', () => ({
   ...jest.requireActual('../src/repositories/ledger'),
@@ -51,6 +65,9 @@ let emitAuth: (event: AuthChangeEvent, session: Session | null) => void;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(getBudgetMonth).mockResolvedValue(december);
+  jest.mocked(getBudgetActivity).mockResolvedValue([connected]);
+  jest.mocked(changeBudget).mockResolvedValue(undefined);
   jest.mocked(auth.getSession).mockResolvedValue({ data: { session }, error: null });
   jest.mocked(getLinkState).mockResolvedValue({ mode: 'sandbox', enabled: true, linked: false, busy: false, review: false, needsAttention: false });
   jest.mocked(getConnectedAccounts).mockResolvedValue([]);
@@ -166,13 +183,12 @@ test('offers a way back to sign-in when a callback is expired', async () => {
   expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
 });
 
-test('opens the budget category feed with only the contributing transactions', async () => {
+test('filters and pages the sample transaction feed independently', async () => {
   await renderRouter('./app');
   await act(() => emitAuth('INITIAL_SESSION', session));
   const user = userEvent.setup();
 
-  await user.press(screen.getByTestId('tab-budget'));
-  await user.press(screen.getByRole('link', { name: /^Groceries,/ }));
+  await act(() => router.push('/transactions?category=groceries&period=2026-12&scope=budget'));
   expect(screen).toHavePathname('/transactions');
   expect(screen.getByRole('link', { name: /^Trader Joe’s,/ })).toBeVisible();
   expect(screen.getByRole('link', { name: /^Whole Foods Market,/ })).toBeVisible();
@@ -226,7 +242,9 @@ test('shares transaction edits across tabs and resets the sample data after sign
   await act(() => router.back());
   expect(await screen.findByRole('link', { name: /^Corner Coffee,/ })).toBeVisible();
   await user.press(screen.getByTestId('tab-budget'));
-  await user.press(screen.getByRole('link', { name: /^Groceries,/ }));
+  expect(await screen.findByText('Unbudgeted')).toBeVisible();
+  expect(screen.queryByText('Corner Coffee')).toBeNull();
+  await user.press(screen.getByTestId('tab-transactions'));
   expect(screen.getByRole('link', { name: /^Corner Coffee,/ })).toBeVisible();
   await user.press(screen.getByRole('link', { name: /^Corner Coffee,/ }));
   expect(screen.getByDisplayValue('Morning meeting')).toBeVisible();
@@ -294,7 +312,7 @@ test('offers repair for an existing Chase Item with new connections disabled', a
 
 const connected: Entry = {
   id: 'live-1', account: 'Connected card', account_id: 'card', date: '2026-12-19', merchant: 'Linked purchase',
-  amount: '-1234', currency: 'USD', pending: true, original_merchant: 'Linked purchase', override: null,
+  amount: '-1234', currency: 'USD', pending: true, excluded_from_budget: false, original_merchant: 'Linked purchase', override: null,
   note: null, description: 'Cafe', flow: 'expense', category: 'Dining', category_id: 'dining',
   category_source: 'provider', cashflow_source: 'provider', transfer_group_id: null, transfer_conflict: false,
   updated_at: '2026-12-19T12:00:00Z', review: false,
@@ -310,6 +328,7 @@ test('connected edits keep drafts on failure and reload saved owner data', async
   await act(() => emitAuth('INITIAL_SESSION', session));
   await user.press(await screen.findByRole('link', { name: /^Linked purchase,/ }));
   await fireEvent.changeText(await screen.findByLabelText('Note'), 'Saved note');
+  await fireEvent(screen.getByLabelText('Exclude from budget and savings'), 'valueChange', true);
   await user.press(screen.getByRole('button', { name: 'Groceries' }));
   await user.press(screen.getByRole('button', { name: 'Save changes' }));
   expect(await screen.findByRole('alert')).toBeVisible();
@@ -320,7 +339,7 @@ test('connected edits keep drafts on failure and reload saved owner data', async
   });
   await user.press(screen.getByRole('button', { name: 'Save changes' }));
   expect(saveLedger).toHaveBeenCalledWith('sandbox', 'edit', connected,
-    { category: 'groceries', flow: 'auto', merchant: '', note: 'Saved note' });
+    { category: 'groceries', flow: 'auto', merchant: '', note: 'Saved note', excluded: true });
   expect(await screen.findByText('Expense · Groceries')).toBeVisible();
   expect(screen.getByDisplayValue('Saved note')).toBeVisible();
 });
@@ -360,4 +379,104 @@ test('reviews a posted transfer suggestion and protects a dirty draft', async ()
   await user.press(screen.getByRole('button', { name: 'Confirm transfer' }));
   expect(saveLedger).toHaveBeenCalledWith('sandbox', 'confirm', entry, { other: other.id, otherVersion: other.updated_at });
   expect(await screen.findByText('Linked transfer')).toBeVisible();
+});
+
+test('connected budget opens contributing rows, then refreshes after a transaction edit', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('$12.34 committed')).toBeVisible();
+  await user.press(screen.getByTestId('tab-budget'));
+  await user.press(await screen.findByText('Dining'));
+  expect(await screen.findByText('Linked purchase')).toBeVisible();
+  expect(getBudgetActivity).toHaveBeenCalledWith('sandbox', expect.anything(), '2026-12-01', '2027-01-01', 'USD', 'dining', 0);
+  await user.press(screen.getByText('Linked purchase'));
+  await fireEvent(await screen.findByLabelText('Exclude from budget and savings'), 'valueChange', true);
+  await user.press(screen.getByText('Save changes'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'edit', connected, expect.objectContaining({ excluded: true }));
+  jest.mocked(getBudgetActivity).mockResolvedValue([]);
+  jest.mocked(getBudgetMonth).mockResolvedValue({
+    ...december, pending: '0', committed: '0', categories: [{ ...december.categories[0], pending: '0', entries: 0 }],
+  });
+  await act(() => router.back());
+  expect(await screen.findByText('No contributing transactions on this page.')).toBeVisible();
+  await act(() => router.back());
+  expect(await screen.findByText('$0.00 committed')).toBeVisible();
+  expect(screen.queryByText('Dining')).toBeNull();
+});
+
+test('creates exact targets, retains failed drafts, edits and confirms deletion', async () => {
+  const user = userEvent.setup();
+  await renderRouter('./app', { initialUrl: '/budget' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await user.press(await screen.findByText('Create budget'));
+  await user.press(screen.getByText('Add Dining'));
+  await user.press(screen.getByText('Fixed'));
+  await fireEvent.changeText(screen.getByLabelText('Dining target'), '30.001');
+  await user.press(screen.getByText('Save budget'));
+  expect(changeBudget).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('Dining target'), '30.01');
+  jest.mocked(changeBudget).mockRejectedValueOnce(new Error('offline'));
+  await user.press(screen.getByText('Save budget'));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByDisplayValue('30.01')).toBeVisible();
+  const saved: BudgetMonth = { ...december, version: 'version', target: '3001', unallocated: '396999',
+    categories: [{ ...december.categories[0], target: '3001', remaining: '1767', section: 'Fixed' }] };
+  jest.mocked(getBudgetMonth).mockResolvedValue(saved);
+  await user.press(screen.getByText('Save budget'));
+  expect(changeBudget).toHaveBeenCalledWith('sandbox', december, 'save_budget',
+    [{ category: 'dining', section: 'Fixed', target: '3001' }]);
+  expect(await screen.findByText('$17.67 remaining')).toBeVisible();
+  await user.press(screen.getByText('Edit budget'));
+  expect(screen.getByDisplayValue('30.01')).toBeVisible();
+  await user.press(screen.getByText('Delete budget'));
+  jest.mocked(getBudgetMonth).mockResolvedValue(december);
+  await user.press(screen.getByText('Confirm deletion'));
+  expect(changeBudget).toHaveBeenCalledWith('sandbox', saved, 'delete_budget', undefined);
+  expect(await screen.findByText('Create budget')).toBeVisible();
+});
+
+test('switches calendar months and copies targets only when requested', async () => {
+  const user = userEvent.setup();
+  await renderRouter('./app', { initialUrl: '/budget' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const next = { ...december, month: '2027-01-01', canCopy: true };
+  await screen.findByText('December 2026');
+  jest.mocked(getBudgetMonth).mockResolvedValue(next);
+  await user.press(screen.getByText('Next month'));
+  expect(await screen.findByText('January 2027')).toBeVisible();
+  expect(getBudgetMonth).toHaveBeenCalledWith('sandbox', expect.anything(), '2027-01-01');
+  expect(changeBudget).not.toHaveBeenCalled();
+  await user.press(screen.getByText('Copy previous month'));
+  expect(changeBudget).toHaveBeenCalledWith('sandbox', next, 'copy_previous_month', undefined);
+});
+
+test('failed month changes do not expose the previous plan and can be retried', async () => {
+  const user = userEvent.setup();
+  await renderRouter('./app', { initialUrl: '/budget' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await screen.findByText('December 2026');
+  jest.mocked(getBudgetMonth).mockRejectedValueOnce(new Error('offline'));
+  await user.press(screen.getByText('Previous month'));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByText('Create budget')).toBeNull();
+  jest.mocked(getBudgetMonth).mockResolvedValueOnce({ ...december, month: '2026-11-01' });
+  await user.press(screen.getByText('Retry'));
+  expect(await screen.findByText('November 2026')).toBeVisible();
+  await user.press(screen.getByText('This month'));
+  expect(await screen.findByText('December 2026')).toBeVisible();
+});
+
+test('pages connected category activity with the selected month and currency', async () => {
+  const rows = Array.from({ length: 26 }, (_, index) => ({ ...connected, id: String(index), merchant: 'Cafe ' + index }));
+  jest.mocked(getBudgetActivity).mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.slice(25));
+  await renderRouter('./app', { initialUrl: '/budget-category/dining?month=2026-12-01' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Cafe 24')).toBeVisible();
+  expect(screen.queryByText('Cafe 25')).toBeNull();
+  await userEvent.setup().press(screen.getByText('Older transactions'));
+  expect(await screen.findByText('Cafe 25')).toBeVisible();
+  expect(getBudgetActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), '2026-12-01', '2027-01-01', 'USD', 'dining', 1);
 });

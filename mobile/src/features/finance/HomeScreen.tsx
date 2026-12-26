@@ -1,40 +1,35 @@
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
+import { getBudgetMonth } from '../../repositories/budgets';
+import { BudgetProgress, MonthlyMetrics } from '../budgeting/Summary';
+import { labelMonth } from '../budgeting/model';
+import { useConnectedData } from '../connect/use-connected-data';
 import { accounts, sampleMonth, upcoming } from '../fixtures/data';
-import { money, netWorth, percent, shortDate, toBasisPoints } from '../fixtures/model';
+import { money, netWorth, shortDate } from '../fixtures/model';
 import { useFixtures } from '../fixtures/session';
-import { Card, HeroValue, LinkText, Metric, Progress, Row, Screen, Section, styles, TransactionRow } from './ui';
+import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles, TransactionRow } from './ui';
 
 export function HomeScreen() {
-  const { summary, transactions } = useFixtures();
-  const committed = summary.posted + summary.pending;
-  const budgetProgress = toBasisPoints(committed, summary.target);
-
+  const { transactions } = useFixtures();
+  const { data, failed, reload, state } = useConnectedData(getBudgetMonth);
   return (
-    <Screen title="Home" subtitle={`${sampleMonth.label} · Sample data`}>
+    <Screen title="Home" subtitle={data && labelMonth(data.month) + (state?.mode === 'production' ? ' · Chase' : ' · Sandbox')}>
+      <Section title="This month" action={<LinkText href="/budget">Open Budget</LinkText>}>
+        {failed && <Card>
+          <Text accessibilityRole="alert" style={styles.error}>Could not refresh this month. Amounts may be out of date.</Text>
+          <Action label="Retry" onPress={reload} />
+        </Card>}
+        {!data && !failed && <Text style={styles.muted}>Loading this month…</Text>}
+        {data && <MonthlyMetrics report={data} />}
+      </Section>
+      {data && <Section title="Budget progress"><BudgetProgress report={data} /></Section>}
+      <Text style={styles.muted}>Sample data below · {sampleMonth.label} · Excludes connected accounts</Text>
       <Card hero>
-        <Text style={styles.heroLabel}>Net worth</Text>
+        <Text style={styles.heroLabel}>Sample net worth</Text>
         <HeroValue>{money(netWorth)}</HeroValue>
-        <Text style={styles.heroNote}>{accounts.length} accounts</Text>
+        <Text style={styles.heroNote}>{accounts.length} sample accounts</Text>
       </Card>
-      <Section title="This month">
-        <Card>
-          <View style={styles.metrics}>
-            <Metric label="Income" value={money(summary.income)} />
-            <Metric label="Posted spending" value={money(summary.posted)} />
-            <Metric label="Saved" value={money(summary.saved)} />
-            <Metric label="Savings rate" value={summary.savingsRateBps === null ? '—' : percent(summary.savingsRateBps)} />
-          </View>
-        </Card>
-      </Section>
-      <Section title="Budget progress" action={<LinkText href="/budget">Open Budget</LinkText>}>
-        <Card>
-          <Text style={styles.body}>{money(committed)} of {money(summary.target)} committed</Text>
-          <Progress label="Budget committed" basisPoints={budgetProgress} />
-          <Text style={styles.muted}>{money(summary.pending)} pending</Text>
-        </Card>
-      </Section>
-      <Section title="Accounts" action={<LinkText href="/accounts">All accounts</LinkText>}>
+      <Section title="Sample accounts" action={<LinkText href="/accounts">All accounts</LinkText>}>
         <Card>
           {accounts.map((account) => (
             <Row key={account.id} title={account.name} subtitle={account.institution} value={money(account.balance)}
@@ -42,12 +37,12 @@ export function HomeScreen() {
           ))}
         </Card>
       </Section>
-      <Section title="Recent activity" action={<LinkText href="/transactions">All transactions</LinkText>}>
+      <Section title="Sample recent activity" action={<LinkText href="/transactions">All transactions</LinkText>}>
         <Card>
           {transactions.slice(0, 4).map((transaction) => <TransactionRow key={transaction.id} transaction={transaction} />)}
         </Card>
       </Section>
-      <Section title="Upcoming">
+      <Section title="Sample upcoming">
         <Card>
           {upcoming.map(({ id, date }) => {
             const transaction = transactions.find((entry) => entry.id === id && entry.recurring);

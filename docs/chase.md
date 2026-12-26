@@ -44,8 +44,8 @@ Use one dedicated Supabase project on the free tier. Local development needs no 
 
 ```sh
 npx --yes supabase@3.5.0 link --project-ref PROJECT_REF
-npx --yes supabase@3.5.0 db push --dry-run
-npx --yes supabase@3.5.0 db push
+npx --yes supabase@3.5.0 db push --remote --dry-run
+npx --yes supabase@3.5.0 db push --remote
 ```
 
 3. Set these values in the hosted Edge Function secrets panel. Keep an existing encryption key. For a new project generate a separate 32-byte random key with `openssl rand -base64 32` and save it in a password manager. Losing the key makes saved tokens unusable.

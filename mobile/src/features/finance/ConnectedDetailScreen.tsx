@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Switch, Text, TextInput } from 'react-native';
 
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { type Entry, getDetail, saveLedger } from '../../repositories/ledger';
@@ -48,7 +48,8 @@ function Editor({ detail: { entry, options, related }, mode, reload }: {
   const [flow, setFlow] = useState(initialFlow);
   const [merchant, setMerchant] = useState(entry.override ?? '');
   const [note, setNote] = useState(entry.note ?? '');
-  const dirty = category !== initialCategory || flow !== initialFlow ||
+  const [excluded, setExcluded] = useState(entry.excluded_from_budget);
+  const dirty = excluded !== entry.excluded_from_budget || category !== initialCategory || flow !== initialFlow ||
     merchant !== (entry.override ?? '') || note !== (entry.note ?? '');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -58,7 +59,7 @@ function Editor({ detail: { entry, options, related }, mode, reload }: {
     setFailed(false);
     try {
       await saveLedger(mode, action, entry, other ? { other: other.id, otherVersion: other.updated_at } :
-        action === 'edit' ? { category: category || null, merchant, note, flow } : {});
+        action === 'edit' ? { category: category || null, merchant, note, flow, excluded } : {});
       setSaved(true);
       reload();
     } catch {
@@ -95,6 +96,8 @@ function Editor({ detail: { entry, options, related }, mode, reload }: {
         <ChoiceList label="Category" selected={category} onSelect={setCategory}
           options={[{ value: '', label: 'Automatic' }, ...options]} />
         {!entry.transfer_group_id && <ChoiceList label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
+        <Text style={styles.inputLabel}>Exclude from budget and savings</Text>
+        <Switch accessibilityLabel="Exclude from budget and savings" value={excluded} onValueChange={setExcluded} disabled={busy} />
         <Text style={styles.inputLabel}>Merchant override</Text>
         <TextInput accessibilityLabel="Merchant override" value={merchant} onChangeText={setMerchant}
           style={styles.input} maxLength={160} placeholder={entry.original_merchant ?? 'Original merchant'} />
@@ -102,6 +105,7 @@ function Editor({ detail: { entry, options, related }, mode, reload }: {
         <TextInput accessibilityLabel="Note" value={note} onChangeText={setNote} multiline maxLength={2000} style={styles.input} />
         {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Retry or refresh to check for changes.</Text>}
         {(saved || failed) && <Action label={saved ? 'Saved · Refresh transaction' : 'Discard draft and refresh'} onPress={() => {
+          setExcluded(entry.excluded_from_budget);
           setCategory(initialCategory);
           setFlow(initialFlow);
           setMerchant(entry.override ?? '');

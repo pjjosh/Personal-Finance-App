@@ -63,9 +63,12 @@ Never expose:
 
 to the mobile app.
 
-Use Plaid Sandbox for development unless explicitly instructed to use Production.
+Use the existing hosted Production account and connected Chase Item for
+manual app testing on the iPhone. Treat edits there as real financial data.
+Keep automated tests and migration validation local with synthetic data.
+Use Plaid Sandbox for provider integration experiments and new linking flows.
 
-Do not create Production Plaid Items for testing.
+Keep new Production linking disabled. Do not create Production Plaid Items for testing.
 
 ---
 

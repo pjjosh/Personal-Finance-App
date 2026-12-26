@@ -9,6 +9,7 @@ export type Entry = {
   amount: string;
   currency: string;
   pending: boolean;
+  excluded_from_budget: boolean;
   merchant: string;
   original_merchant: string | null;
   override: string | null;

@@ -1,11 +1,10 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
-import { demoTransactions, monthSummary, type TransactionEdit } from './model';
+import { demoTransactions, type TransactionEdit } from './model';
 
 type FixtureSession = {
   email?: string;
   transactions: ReturnType<typeof demoTransactions>;
-  summary: ReturnType<typeof monthSummary>;
   editTransaction: (id: string, patch: TransactionEdit) => void;
 };
 
@@ -19,7 +18,6 @@ export function FixtureSessionProvider({ email, children }: { email?: string; ch
     return {
       email,
       transactions,
-      summary: monthSummary(transactions),
       editTransaction(id, patch) {
         const counterpart = transactions.find((transaction) => transaction.id === id)?.transferCounterpartId;
         setEdits((current) => {
