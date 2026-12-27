@@ -8,9 +8,10 @@ import { parseTarget, targetInput } from './model';
 type Draft = { section: BudgetSection; value: string };
 const choices = sections.map((value) => ({ value, label: value }));
 
-export function BudgetEditor({ report, busy, onSave, onCancel, onDelete, failed }: {
+export function BudgetEditor({ report, busy, readOnly, onSave, onCancel, onDelete, failed }: {
   report: BudgetMonth;
   busy: boolean;
+  readOnly: boolean;
   onSave: (lines: Allocation[]) => void;
   onCancel: () => void;
   onDelete: () => void;
@@ -70,11 +71,11 @@ export function BudgetEditor({ report, busy, onSave, onCancel, onDelete, failed 
     </Card>}
     {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Retry or cancel to reload the latest budget.</Text>}
-    <Action label={busy ? 'Saving…' : 'Save budget'} disabled={busy} emphasis onPress={save} />
+    <Action label={busy ? 'Saving…' : 'Save budget'} disabled={busy || readOnly} emphasis onPress={save} />
     <Action label="Cancel" disabled={busy} onPress={onCancel} />
-    {report.version && (confirm ? <Card>
+    {report.version && !readOnly && (confirm ? <Card>
       <Text style={styles.body}>Delete this month’s targets? Your transaction history will be kept.</Text>
-      <Action label="Confirm deletion" disabled={busy} onPress={onDelete} />
+      <Action label="Confirm deletion" disabled={busy || readOnly} onPress={onDelete} />
       <Action label="Keep budget" disabled={busy} onPress={() => setConfirm(false)} />
     </Card> : <Action label="Delete budget" disabled={busy} onPress={() => setConfirm(true)} />)}
   </Section>;

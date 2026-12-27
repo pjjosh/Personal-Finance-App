@@ -1,15 +1,28 @@
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import { getDiagnostics } from '../src/repositories/sync';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { act, fireEvent, userEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
+import { FinanceSession } from '../src/lib/cache/session';
 import { getLinkState } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
 import { type BudgetMonth, getBudgetMonth, getBudgetActivity, changeBudget } from '../src/repositories/budgets';
 import { getNetWorth, type BalanceReport } from '../src/repositories/net-worth';
 import { getConnectedAccounts } from '../src/repositories/connected-accounts';
 import { getConnectedAccountDetail } from '../src/repositories/investments';
+import type { Stream } from '../src/features/recurring/model';
+import { getUpcoming, getStream, getStreams, getTransactionStream, changeRecurring } from '../src/repositories/recurring';
 import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src/repositories/ledger';
+
+jest.mock('@react-native-community/netinfo', () => require('@react-native-community/netinfo/jest/netinfo-mock'));
+jest.mock('expo-sqlite', () => ({}));
+jest.mock('../src/repositories/sync', () => ({ getDiagnostics: jest.fn(async () => []) }));
+
+jest.mock('../src/repositories/recurring', () => ({
+  getUpcoming: jest.fn(), getStream: jest.fn(), getStreams: jest.fn(), getTransactionStream: jest.fn(), changeRecurring: jest.fn(),
+}));
 
 jest.mock('../src/repositories/net-worth', () => ({
   ...jest.requireActual('../src/repositories/net-worth'), getNetWorth: jest.fn(),
@@ -83,6 +96,11 @@ let emitAuth: (event: AuthChangeEvent, session: Session | null) => void;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // Isolate navigation requests from background prefetches. Session tests cover warming.
+  jest.spyOn(FinanceSession.prototype, 'warm').mockResolvedValue(undefined);
+  jest.mocked(getUpcoming).mockResolvedValue({ items: [], candidates: 0, more: false });
+  jest.mocked(getTransactionStream).mockResolvedValue(null);
+  jest.mocked(changeRecurring).mockResolvedValue(undefined);
   jest.mocked(getNetWorth).mockResolvedValue(report);
   jest.mocked(getBudgetMonth).mockResolvedValue(december);
   jest.mocked(getBudgetActivity).mockResolvedValue([connected]);
@@ -617,4 +635,138 @@ test('shows no balance or chart before a connected account is visible', async ()
   expect(await screen.findByText('No visible connected accounts.')).toBeVisible();
   expect(screen.queryByRole('adjustable')).toBeNull();
   expect(screen.queryByText('Sample net worth')).toBeNull();
+});
+
+const suggestion: Stream = {
+  id: 'schedule', name: 'Internet plan', account: 'Checking', amount: '-5900', currency: 'USD', flow: 'expense',
+  name_override: null, detected_name: 'Internet plan', frequency: 'monthly', frequency_override: null,
+  detected_frequency: 'monthly', occurrence_count: 3, last_observed_date: '2026-12-13', next_expected_date: '2027-01-13',
+  today: '2026-12-30', updated_at: '2026-12-13T12:00:00Z', status: 'candidate',
+};
+
+test('opens upcoming suggestions, confirms a stream, edits its schedule and excludes an occurrence', async () => {
+  const user = userEvent.setup();
+  const entries = [{ ...connected, pending: false, is_excluded: false }];
+  jest.mocked(getUpcoming).mockResolvedValue({
+    candidates: 1, more: false, items: [{ ...suggestion, id: 'other', name: 'Pay deposit', pending: true,
+      amount: '9007199254740993', due: '2027-01-01', flow: 'income' }],
+  });
+  jest.mocked(getStreams).mockResolvedValue({ items: [suggestion], more: false });
+  const confirmed = { ...suggestion, status: 'confirmed' as const, updated_at: '2026-12-13T12:10:00Z' };
+  jest.mocked(getStream).mockResolvedValueOnce({ stream: suggestion, entries, more: false })
+    .mockResolvedValue({ stream: confirmed, entries, more: false });
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Pay deposit')).toBeVisible();
+  expect(screen.getByText('$90,071,992,547,409.93')).toBeVisible();
+  await user.press(screen.getByText('Review recurring suggestions (1)'));
+  await user.press(await screen.findByText('Internet plan'));
+  await user.press(await screen.findByRole('button', { name: 'Confirm recurring' }));
+  expect(changeRecurring).toHaveBeenCalledWith('sandbox', suggestion, { action: 'confirm' });
+  expect(await screen.findByText('Checking · Confirmed')).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Stream name'), 'Broadband');
+  await user.press(screen.getByText('Quarterly'));
+  await user.press(screen.getByText('Save schedule'));
+  expect(changeRecurring).toHaveBeenCalledWith('sandbox', confirmed,
+    { action: 'edit', data: { name: 'Broadband', frequency: 'quarterly' } });
+  await user.press(await screen.findByText('Exclude from schedule'));
+  expect(changeRecurring).toHaveBeenCalledWith('sandbox', confirmed,
+    { action: 'exclude_transaction', data: { transaction: connected.id } });
+  await user.press(screen.getByText('Dismiss stream'));
+  expect(changeRecurring).toHaveBeenCalledWith('sandbox', confirmed, { action: 'dismiss' });
+  expect(saveLedger).not.toHaveBeenCalled();
+});
+
+test('manual recurring creation refreshes a posted transaction without saving ledger edits', async () => {
+  const user = userEvent.setup();
+  const entry = { ...connected, pending: false };
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [], options });
+  jest.mocked(getTransactionStream).mockResolvedValueOnce({ stream_id: null, status: null, is_excluded: null })
+    .mockResolvedValue({ stream_id: suggestion.id, status: 'confirmed', is_excluded: false });
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await user.press(await screen.findByText('Set up recurring activity'));
+  await user.press(screen.getByText('Every two weeks'));
+  await user.press(screen.getByText('Confirm schedule'));
+  expect(changeRecurring).toHaveBeenCalledWith('sandbox', entry,
+    { action: 'create_from_transaction', data: { frequency: 'biweekly' } });
+  expect(await screen.findByText('Open recurring stream')).toBeVisible();
+  expect(saveLedger).not.toHaveBeenCalled();
+});
+
+test('recurring overview recovers independently of the connected budget', async () => {
+  jest.mocked(getUpcoming).mockRejectedValueOnce(new Error('unavailable'));
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await userEvent.setup().press(await screen.findByText('Retry forecast'));
+  expect(await screen.findByText('No confirmed activity expected in the next 30 days.')).toBeVisible();
+});
+
+test('recurring detail requires sign-in', async () => {
+  await renderRouter('./app', { initialUrl: '/recurring-stream/private' });
+  await act(() => emitAuth('INITIAL_SESSION', null));
+  expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
+  expect(getStream).not.toHaveBeenCalled();
+});
+
+test('renders a saved budget before link status returns, blocks offline edits and refreshes after reconnection', async () => {
+  const saved = jest.spyOn(FinanceSession.prototype, 'cached').mockResolvedValue({
+    state: { mode: 'sandbox', enabled: false, linked: false, busy: false, review: false, needsAttention: false },
+    fetchedAt: 123456, data: december,
+  });
+  jest.mocked(getLinkState).mockImplementationOnce(() => new Promise(() => {}));
+  await renderRouter('./app', { initialUrl: '/budget' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('December 2026')).toBeVisible();
+  expect(screen.getByText(/Saved on this device/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create budget' })).toBeDisabled();
+  const notify = jest.mocked(NetInfo.addEventListener).mock.calls[0][0];
+  await act(() => notify({ isConnected: false } as NetInfoState));
+  expect(await screen.findByText(/Offline · Saved data/)).toBeVisible();
+  expect(getBudgetMonth).not.toHaveBeenCalled();
+  expect(changeBudget).not.toHaveBeenCalled();
+  jest.mocked(getBudgetMonth).mockResolvedValue({ ...december, version: 'updated' });
+  await act(() => notify({ isConnected: true } as NetInfoState));
+  expect(await screen.findByRole('button', { name: 'Edit budget' })).toBeEnabled();
+  expect(screen.queryByText(/Saved on this device/)).toBeNull();
+  saved.mockRestore();
+});
+
+test('offline cache miss is distinct from an empty connected ledger', async () => {
+  jest.mocked(getLinkState).mockImplementationOnce(() => new Promise(() => {}));
+  await renderRouter('./app', { initialUrl: '/connected-activity' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await act(() => jest.mocked(NetInfo.addEventListener).mock.calls[0][0]({ isConnected: false } as NetInfoState));
+  expect(await screen.findByText(/No saved data/)).toBeVisible();
+  expect(screen.queryByText('No transactions on this page.')).toBeNull();
+});
+
+test('settings shows institution diagnostics separately from the device check', async () => {
+  jest.mocked(getDiagnostics).mockResolvedValueOnce([{
+    institution: 'Local Bank', institution_id: 'bank', account_ids: ['account'], stream: 'transactions',
+    health: 'needs_attention', state: 'paused', attention: 'login_required', last_success: '2026-12-19T12:00:00Z',
+    last_webhook: null, last_attempt: null, last_finished: null, next_attempt: null, error_code: 'login_required',
+    pages: null, added: null, modified: null, removed: null,
+  }]);
+  await renderRouter('./app', { initialUrl: '/settings' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await userEvent.setup().press(await screen.findByText('Sync status'));
+  expect(await screen.findByText('Local Bank · Transactions')).toBeVisible();
+  expect(screen.getByText(/Device checked/)).toBeVisible();
+  expect(screen.getByText('Last successful sync')).toBeVisible();
+  expect(screen.getByText('View renewal instructions')).toBeVisible();
+});
+
+test('a connection loss keeps the transaction draft but blocks submission until a fresh read', async () => {
+  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.changeText(await screen.findByLabelText('Note'), 'Unsent draft');
+  const notify = jest.mocked(NetInfo.addEventListener).mock.calls[0][0];
+  await act(() => notify({ isConnected: false } as NetInfoState));
+  expect(await screen.findByText(/You have unsaved changes/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  await act(() => notify({ isConnected: true } as NetInfoState));
+  expect(await screen.findByDisplayValue('Unsent draft')).toBeVisible();
+  expect(saveLedger).not.toHaveBeenCalled();
 });

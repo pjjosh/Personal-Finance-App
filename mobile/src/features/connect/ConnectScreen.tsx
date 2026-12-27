@@ -8,7 +8,7 @@ import { useConnectedData } from './use-connected-data';
 const readMode = async (mode: ConnectionMode) => mode;
 
 export function ConnectScreen() {
-  const { state, failed, reload } = useConnectedData(readMode);
+  const { state, failed, reload } = useConnectedData(['link'], readMode);
   return (
     <Screen title="Connect an institution" detail>
       <Card>

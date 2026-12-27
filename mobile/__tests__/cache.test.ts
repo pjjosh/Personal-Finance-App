@@ -1,0 +1,169 @@
+/// <reference types="node" />
+import { DatabaseSync } from 'node:sqlite';
+
+import { getLinkState } from '../src/features/connect/link-service';
+import { profileDate, recentPage } from '../src/lib/cache/offline';
+import { FinanceSession } from '../src/lib/cache/session';
+import { DiskCache } from '../src/lib/cache/storage';
+import type { Entry } from '../src/repositories/ledger';
+import { getRecent, type Recent } from '../src/repositories/sync';
+
+jest.mock('../src/lib/supabase', () => ({ supabase: null }));
+jest.mock('../src/features/connect/link-service', () => ({ getLinkState: jest.fn() }));
+jest.mock('../src/repositories/sync', () => ({ getRecent: jest.fn(), getDiagnostics: jest.fn(async () => []) }));
+
+// Use real SQLite with the same statements as the Expo adapter.
+const mockDb = new DatabaseSync(':memory:');
+jest.mock('expo-sqlite', () => ({
+  openDatabaseAsync: async () => ({
+    getFirstAsync: async (sql: string, ...params: string[]) => mockDb.prepare(sql).get(...params),
+    runAsync: async (sql: string, ...params: string[]) => mockDb.prepare(sql).run(...params),
+    execAsync: async (sql: string) => mockDb.exec(sql),
+    withTransactionAsync: async (write: () => Promise<void>) => {
+      mockDb.exec('begin');
+      try { await write(); mockDb.exec('commit'); } catch (error) { mockDb.exec('rollback'); throw error; }
+    },
+  }),
+}));
+
+jest.mock('expo-secure-store', () => {
+  const secrets = new Map<string, string>();
+  return {
+    getItemAsync: async (k: string) => secrets.get(k) ?? null,
+    setItemAsync: async (k: string, value: string) => secrets.set(k, value),
+    deleteItemAsync: async (k: string) => secrets.delete(k),
+  };
+});
+
+// Stand in for native encryption while checking key and dataset binding.
+jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'sha256' },
+  digestStringAsync: async (_: string, value: string) => 'hash-' + value,
+  AESEncryptionKey: {
+    generate: async () => ({ encoded: async () => 'test-key' }),
+    import: async (value: string) => ({ encoded: async () => value }),
+  },
+  AESSealedData: { fromCombined: (value: string) => value },
+  aesEncryptAsync: async (bytes: Uint8Array, key: { encoded(): Promise<string> }, options: { additionalData: Uint8Array }) => ({
+    combined: async () => JSON.stringify([await key.encoded(), Array.from(options.additionalData), Array.from(bytes)]),
+  }),
+  aesDecryptAsync: async (payload: string, key: { encoded(): Promise<string> }, options: { additionalData: Uint8Array }) => {
+    const [secret, id, bytes] = JSON.parse(payload);
+    if (secret !== await key.encoded() || String(id) !== String(options.additionalData)) throw new Error('Wrong scope');
+    return new Uint8Array(bytes);
+  },
+}));
+
+const sandbox = { mode: 'sandbox' as const, linked: true, busy: false, review: false, enabled: false, needsAttention: false };
+const sample = { fetchedAt: 123, data: { amount: '-9007199254740993', quantity: '3.123456789012345678' } };
+const pending = { id: 'pending', amount: '-200', pending: true, review: true } as Entry;
+const recent: Recent = { timezone: 'America/Chicago', today: '2026-12-27', rows: [pending] };
+
+beforeEach(() => {
+  jest.mocked(getLinkState).mockResolvedValue(sandbox);
+  jest.mocked(getRecent).mockResolvedValue(recent);
+});
+afterAll(() => mockDb.close());
+
+test('SQLite preserves exact values across launches and separates users, projects, modes and keys', async () => {
+  const disk = new DiskCache('a', 'project');
+  await disk.write('production', ['account', 'one', 0], sample);
+  expect(await new DiskCache('a', 'project').read('production', ['account', 'one', 0])).toEqual(sample);
+  expect(await disk.read('sandbox', ['account', 'one', 0])).toBeUndefined();
+  expect(await disk.read('production', ['account', 'two', 0])).toBeUndefined();
+  expect(await new DiskCache('b', 'project').read('production', ['account', 'one', 0])).toBeUndefined();
+  expect(await new DiskCache('a', 'other').read('production', ['account', 'one', 0])).toBeUndefined();
+  await disk.destroy();
+  await disk.write('production', ['account', 'one', 0], sample);
+  expect(await new DiskCache('a', 'project').read('production', ['account', 'one', 0])).toBeUndefined();
+});
+
+test('bounded retention, invalidation and corrupt data produce safe cache misses', async () => {
+  const disk = new DiskCache('b');
+  for (let i = 0; i < 8; i++) await disk.write('sandbox', ['budget', i], { ...sample, fetchedAt: i + 1 });
+  expect(await disk.read('sandbox', ['budget', 1])).toBeUndefined();
+  expect(await disk.read('sandbox', ['budget', 2])).toBeDefined();
+  await disk.invalidate(['budget']);
+  expect(await disk.read('sandbox', ['budget', 7])).toBeUndefined();
+  await disk.write('sandbox', ['recent'], sample);
+  mockDb.exec("update snapshots set payload='bad' where kind='recent'");
+  expect(await disk.read('sandbox', ['recent'])).toBeUndefined();
+  await disk.write('sandbox', ['recent'], sample);
+  expect(await disk.read('sandbox', ['recent'])).toEqual(sample);
+});
+
+test('warming saves recent detail without opening the feed, then replaces pending and removed entries atomically', async () => {
+  const store = new FinanceSession('warm');
+  await store.warm();
+  const restored = new FinanceSession('warm');
+  expect(await restored.cached(['detail', 'pending'])).toMatchObject({ data: { entry: pending }, state: { enabled: false } });
+  jest.mocked(getRecent).mockRejectedValueOnce(new Error('unavailable'));
+  await expect(store.refreshRecent('sandbox', true)).rejects.toThrow();
+  expect(await restored.cached(['detail', 'pending'])).toBeDefined();
+  jest.mocked(getRecent).mockResolvedValueOnce({ ...recent, rows: [{ ...pending, id: 'posted', pending: false }] });
+  await store.refreshRecent('sandbox', true);
+  expect(await restored.cached(['detail', 'pending'])).toBeUndefined();
+  expect(await restored.cached(['activity', 0, false])).toMatchObject({ data: { rows: [{ id: 'posted' }] } });
+  jest.mocked(getRecent).mockResolvedValueOnce({ ...recent, rows: [] });
+  await store.refreshRecent('sandbox', true);
+  expect(await restored.cached(['detail', 'posted'])).toBeUndefined();
+  store.close();
+});
+
+test('sign-out cancels a late response and never permits a late write', async () => {
+  const store = new FinanceSession('late');
+  await store.status();
+  let resolve!: (data: string[]) => void;
+  const task = store.fetch('sandbox', ['accounts'], () => new Promise<string[]>(done => { resolve = done; }));
+  store.close();
+  resolve(['old account']);
+  await expect(task).rejects.toBeDefined();
+  expect(await new DiskCache('late').read('sandbox', ['accounts'])).toBeUndefined();
+});
+
+test('calendar and review pagination use the profile date and stable saved ordering', () => {
+  expect(profileDate('America/Chicago', new Date('2027-01-01T02:00:00Z'))).toBe('2026-12-31');
+  const rows = Array.from({ length: 53 }, (_, n) => ({ ...pending, id: String(n), review: n % 2 === 0 }));
+  expect(recentPage({ ...recent, rows }, ['activity', 1, true])).toMatchObject({ rows: [rows[50], rows[52]] });
+});
+
+test('a mode switch drops the previous in-memory results and never reuses its disk scope', async () => {
+  const session = new FinanceSession('switch');
+  await session.status();
+  await session.fetch('sandbox', ['accounts'], async () => ['sandbox account']);
+  expect(await session.cached(['accounts'])).toMatchObject({ data: ['sandbox account'] });
+  jest.mocked(getLinkState).mockResolvedValueOnce({ ...sandbox, mode: 'production' });
+  await session.status(true);
+  expect(await session.cached(['accounts'])).toBeUndefined();
+  await expect(session.fetch('sandbox', ['accounts'], async () => [])).rejects.toThrow('Session changed');
+  expect(await new FinanceSession('switch').cached(['accounts'])).toBeUndefined();
+  session.close();
+});
+
+test('ledger edits evict related reports and forecasts while leaving balances intact', async () => {
+  const session = new FinanceSession('edit');
+  jest.spyOn(session, 'warm').mockResolvedValue(undefined);
+  await session.status();
+  await session.disk.write('sandbox', ['budget', '2026-12-01'], sample);
+  await session.disk.write('sandbox', ['upcoming'], sample);
+  await session.disk.write('sandbox', ['balance', null, '1M'], sample);
+  await session.refreshRecent('sandbox', true);
+  session.changed('ledger');
+  expect(await session.cached(['budget', '2026-12-01'])).toBeUndefined();
+  expect(await session.cached(['detail', pending.id])).toBeUndefined();
+  expect(await session.cached(['upcoming'])).toBeUndefined();
+  expect(await session.cached(['balance', null, '1M'])).toMatchObject(sample);
+  session.close();
+});
+
+test('monthly cache key follows profile-local rollover and never relabels an old report', async () => {
+  const session = new FinanceSession('month');
+  await session.status();
+  await session.disk.write('sandbox', ['recent', 'timezone'], { fetchedAt: 123, data: 'America/Chicago' });
+  await session.disk.write('sandbox', ['budget', null], sample);
+  const current = profileDate('America/Chicago').slice(0, 7) + '-01';
+  expect(await session.cached(['budget', null])).toBeUndefined();
+  await session.disk.write('sandbox', ['budget', current], sample);
+  expect(await session.cached(['budget', null])).toMatchObject(sample);
+  session.close();
+});

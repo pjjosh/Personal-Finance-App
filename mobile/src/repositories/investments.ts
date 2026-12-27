@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import { type ConnectionMode, getConnectedAccounts, provider } from './connected-accounts';
+import { type ConnectedAccount, type ConnectionMode, getConnectedAccounts, provider } from './connected-accounts';
 
 type Security = { name: string | null; ticker_symbol: string | null; is_cash_equivalent: boolean };
 export type Holding = {
@@ -26,9 +26,10 @@ export type InvestmentActivity = {
 };
 
 export const activityPageSize = 25;
-export async function getConnectedAccountDetail(mode: ConnectionMode, signal: AbortSignal, id: string, page: number) {
+export async function getConnectedAccountDetail(mode: ConnectionMode, signal: AbortSignal, id: string, page: number,
+  visibleAccounts?: ConnectedAccount[]) {
   if (!supabase) throw new Error('Supabase unavailable');
-  const account = (await getConnectedAccounts(mode, signal)).find(a => a.id === id);
+  const account = (visibleAccounts ?? await getConnectedAccounts(mode, signal)).find(a => a.id === id);
   if (!account) return null;
   if (!account.investment) return { account, status: null, holdings: [], activity: [] };
   const offset = page * activityPageSize;

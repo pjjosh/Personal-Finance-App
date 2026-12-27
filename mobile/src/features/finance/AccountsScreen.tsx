@@ -1,19 +1,22 @@
 import { Text } from 'react-native';
 
 import { getConnectedAccounts, formatBalance } from '../../repositories/connected-accounts';
+import { getDiagnostics } from '../../repositories/sync';
+import { accountHealth } from '../sync/model';
 import { useConnectedData } from '../connect/use-connected-data';
 import { accountGroup, healthLabel } from '../investments/model';
 import { accounts, type AccountGroup } from '../fixtures/data';
 import { money } from '../fixtures/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
-import { Action, Card, LinkText, Row, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, LinkText, Row, Screen, Section, styles } from './ui';
 
 const groups: readonly AccountGroup[] = ['Cash', 'Credit', 'Retirement', 'Investments', 'Other'];
 
 export function AccountsScreen() {
-  const { state, data: connectedAccounts, failed, reload } = useConnectedData(getConnectedAccounts);
+  const { state, data: connectedAccounts, failed, reload, cached, online, fetchedAt } = useConnectedData(['accounts'], getConnectedAccounts);
   const live = state?.mode === 'production';
 
+  const { data: diagnostics } = useConnectedData(['diagnostics'], getDiagnostics);
   return (
     <Screen title="Accounts">
       <BalanceHistory compact />
@@ -24,9 +27,10 @@ export function AccountsScreen() {
               : state.needsAttention ? 'Renew access on Mac' : state.linked ? 'Manage connections on Mac'
               : live ? 'Connect Chase' : 'Connect Sandbox institution'}</LinkText>
           )}
-          {live && !state.enabled && !state.busy && !state.linked &&
+          {!cached && live && !state.enabled && !state.busy && !state.linked &&
             <Text style={styles.muted}>New Chase connections are disabled.</Text>}
-          {failed && (
+          <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+          {online && failed && (
             <>
               <Text accessibilityRole="alert" style={styles.error}>Could not refresh connected accounts.</Text>
               <Action label="Retry loading accounts" onPress={reload} />
@@ -48,7 +52,7 @@ export function AccountsScreen() {
                 : status?.holdings_at ? 'Synced ' + new Date(status.holdings_at).toLocaleString() : 'Balance date unknown';
               return <Row key={account.id} title={account.name}
                 subtitle={[account.institution, freshness].filter(Boolean).join(' · ')}
-                badge={status && status.health !== 'healthy' ? healthLabel[status.health] : undefined}
+                badge={accountHealth(diagnostics, account.id) ?? (status && status.health !== 'healthy' ? healthLabel[status.health] : undefined)}
                 value={formatBalance(account.balanceMinor, account.currency)}
                 href={{ pathname: '/connected-account/[id]', params: { id: account.id } }} />;
             })}

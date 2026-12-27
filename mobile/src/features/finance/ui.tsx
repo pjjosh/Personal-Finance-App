@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useFinance } from '../connect/FinanceProvider';
 import { accounts, categories } from '../fixtures/data';
 import { money, percent, shortDate, type DemoTransaction } from '../fixtures/model';
 
@@ -27,6 +28,7 @@ export function Screen({ title, subtitle, children, detail = false }: {
   children: ReactNode;
   detail?: boolean;
 }) {
+  const { online } = useFinance();
   return (
     <SafeAreaView edges={detail ? ['bottom', 'left', 'right'] : ['top', 'left', 'right']} style={styles.screen}>
       <ScrollView
@@ -38,10 +40,16 @@ export function Screen({ title, subtitle, children, detail = false }: {
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
           {subtitle && <Text style={styles.muted}>{subtitle}</Text>}
         </View>
+        {!online && <Text style={styles.badge}>Offline · Saved data only. Changes require a connection.</Text>}
         {children}
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+export function CacheNotice({ saved, missing = false }: { saved?: number; missing?: boolean }) {
+  if (saved) return <Text style={styles.muted}>Saved on this device · {new Date(saved).toLocaleString()}</Text>;
+  return missing ? <Text style={styles.muted}>No saved data for this view. Reconnect to load it.</Text> : null;
 }
 
 export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {

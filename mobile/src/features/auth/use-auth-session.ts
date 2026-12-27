@@ -2,16 +2,25 @@ import type { Session } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { FinanceSession } from '../../lib/cache/session';
 import { supabase } from '../../lib/supabase';
 
 export function useAuthSession() {
-  const [session, setSession] = useState<Session | null | undefined>(supabase ? undefined : null);
+  const [current, setCurrent] = useState<{ session: Session | null | undefined; store?: FinanceSession }>({
+    session: supabase ? undefined : null,
+  });
 
   useEffect(() => {
     if (!supabase) return;
     const { auth } = supabase;
+    let store: FinanceSession | undefined;
     const { data: { subscription } } = auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+      const owner = nextSession?.user.id;
+      if (store?.owner !== owner) {
+        store?.close();
+        store = owner ? new FinanceSession(owner) : undefined;
+      }
+      setCurrent({ session: nextSession, store });
     });
 
     function updateAutoRefresh(state: string | null | undefined) {
@@ -32,5 +41,5 @@ export function useAuthSession() {
     };
   }, []);
 
-  return session;
+  return current;
 }

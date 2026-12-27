@@ -5,7 +5,7 @@ import { Switch, Text, TextInput, View } from 'react-native';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { getRules, type Rule, ruleKinds, saveLedger } from '../../repositories/ledger';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, Card, ChoiceList, Screen, styles } from './ui';
+import { CacheNotice, Action, Card, ChoiceList, Screen, styles } from './ui';
 
 type Rules = Awaited<ReturnType<typeof getRules>>;
 const kinds = Object.entries(ruleKinds).map(([value, label]) => ({ value, label }));
@@ -13,30 +13,33 @@ const kinds = Object.entries(ruleKinds).map(([value, label]) => ({ value, label 
 export function CategoryRulesScreen() {
   const { source } = useLocalSearchParams<{ source?: string }>();
   const read = useCallback((mode: ConnectionMode, signal: AbortSignal) => getRules(mode, signal, source), [source]);
-  const { data, state, failed, reload } = useConnectedData(read);
+  const { data, state, failed, reload, cached, online, fetchedAt, readOnly, changed: invalidate } = useConnectedData(['rules', source ?? null], read);
   const [editing, setEditing] = useState<Rule | null | undefined>(source ? null : undefined);
   const [saved, setSaved] = useState(false);
   return <Screen title="Category rules" detail
     subtitle="Lower numbers run first. Changes apply to past and future activity. Manual categories always win.">
-    {failed && <Card>
+    <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+    {online && failed && <Card>
       <Text style={styles.error} accessibilityRole="alert">Unable to refresh rules.</Text>
       <Action label="Retry" onPress={reload} />
     </Card>}
     {!data && !failed && <Text style={styles.muted}>Loading rules…</Text>}
-    {data && state && (editing !== undefined ?
+    {data && state && (!readOnly && editing !== undefined ?
       <RuleEditor data={data} rule={editing} mode={state.mode} close={(changed) => {
-        setEditing(undefined); setSaved(changed); reload();
+        if (changed) invalidate?.('ledger');
+        setEditing(undefined); setSaved(changed);
+        if (!changed) reload();
       }} /> :
       <>
         {saved && <Text style={styles.muted}>Rules updated.</Text>}
-        <Action label="New rule" emphasis onPress={() => setEditing(null)} />
+        <Action disabled={readOnly} label="New rule" emphasis onPress={() => setEditing(null)} />
         {data.rules.length === 0 && <Text style={styles.muted}>No category rules yet.</Text>}
         {data.rules.map((rule) => <Card key={rule.id}>
           <Text style={styles.inputLabel}>{ruleKinds[rule.rule_type]} {rule.match_value ??
             data.accounts.find((a) => a.value === rule.account_id)?.label ?? 'Unavailable account'}</Text>
           <Text style={styles.muted}>{data.options.find((o) => o.value === rule.category_id)?.label} · Priority {rule.priority}
             {rule.is_active ? '' : ' · Disabled'}</Text>
-          <Action label="Edit rule" onPress={() => setEditing(rule)} />
+          <Action disabled={readOnly} label="Edit rule" onPress={() => setEditing(rule)} />
         </Card>)}
       </>)}
   </Screen>;

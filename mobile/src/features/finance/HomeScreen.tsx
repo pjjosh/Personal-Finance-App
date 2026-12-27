@@ -6,18 +6,20 @@ import { labelMonth } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
 import { accounts, sampleMonth, upcoming } from '../fixtures/data';
 import { money, shortDate } from '../fixtures/model';
+import { Upcoming } from '../recurring/Upcoming';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { useFixtures } from '../fixtures/session';
-import { Action, Card, LinkText, Row, Screen, Section, styles, TransactionRow } from './ui';
+import { CacheNotice, Action, Card, LinkText, Row, Screen, Section, styles, TransactionRow } from './ui';
 
 export function HomeScreen() {
   const { transactions } = useFixtures();
-  const { data, failed, reload, state } = useConnectedData(getBudgetMonth);
+  const { data, failed, reload, state, cached, online, fetchedAt } = useConnectedData(['budget', null], getBudgetMonth);
   return (
     <Screen title="Home" subtitle={data && labelMonth(data.month) + (state?.mode === 'production' ? ' · Connected' : ' · Sandbox')}>
       <BalanceHistory />
-      <Section title="This month" action={<LinkText href="/budget">Open Budget</LinkText>}>
-        {failed && <Card>
+      <Section title={cached && data ? labelMonth(data.month) : 'This month'} action={<LinkText href="/budget">Open Budget</LinkText>}>
+        <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+        {online && failed && <Card>
           <Text accessibilityRole="alert" style={styles.error}>Could not refresh this month. Amounts may be out of date.</Text>
           <Action label="Retry" onPress={reload} />
         </Card>}
@@ -25,6 +27,7 @@ export function HomeScreen() {
         {data && <MonthlyMetrics report={data} />}
       </Section>
       {data && <Section title="Budget progress"><BudgetProgress report={data} /></Section>}
+      <Upcoming />
       <Text style={styles.muted}>Sample data below · {sampleMonth.label} · Excludes connected accounts</Text>
       <Section title="Sample accounts" action={<LinkText href="/accounts">All accounts</LinkText>}>
         <Card>

@@ -4,8 +4,10 @@ import { Text } from 'react-native';
 
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { activityPageSize, getConnectedAccountDetail, type Holding, type InvestmentActivity } from '../../repositories/investments';
+import { getDiagnostics } from '../../repositories/sync';
+import { accountHealth } from '../sync/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from './ui';
 import { accountGroup, healthLabel } from '../investments/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { staleBalance } from '../net-worth/model';
@@ -44,7 +46,8 @@ export function ConnectedAccountScreen() {
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
     id, page, result: await getConnectedAccountDetail(mode, signal, id, page),
   }), [id, page]);
-  const { data, failed, reload, fetchedAt } = useConnectedData(read);
+  const { data, failed, reload, fetchedAt, cached, online, viewedAt } = useConnectedData(['account', id, page], read);
+  const { data: diagnostics } = useConnectedData(['diagnostics'], getDiagnostics);
   const current = data?.id === id ? data : undefined;
   const result = current?.result;
   const account = result?.account;
@@ -53,7 +56,9 @@ export function ConnectedAccountScreen() {
   const timestamp = account?.asOf ?? account?.observedAt;
   return <Screen title={account?.name ?? 'Connected account'} detail
     subtitle={account && [account.institution, accountGroup(account)].filter(Boolean).join(' · ')}>
-    {failed && <Card>
+    <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+    {failed && page > 0 && <Action label="Newer activity" onPress={() => setPage(page - 1)} />}
+    {online && failed && <Card>
       <Text accessibilityRole="alert" style={styles.error}>Could not refresh this account.</Text>
       <Action label="Retry" onPress={reload} />
     </Card>}
@@ -69,9 +74,10 @@ export function ConnectedAccountScreen() {
         <Text style={styles.heroNote}>{timestamp
           ? (account.asOf ? 'Balance as of ' : 'Observed ') + new Date(timestamp).toLocaleString()
           : 'Balance date unknown'}</Text>
-        {staleBalance(timestamp, fetchedAt) &&
+        {staleBalance(timestamp, viewedAt) &&
           <Text style={styles.heroNote}>Balance may be stale.</Text>}
       </Card>
+      <Card><Row title="Sync status" subtitle={accountHealth(diagnostics, id) ?? 'View recent institution updates'} href="/sync-status" /></Card>
       <Section title="Balance history"><BalanceHistory accountId={account.id} /></Section>
     </>}
     {result && status && <>

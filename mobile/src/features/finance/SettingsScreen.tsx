@@ -30,6 +30,7 @@ export function SettingsScreen() {
       <Section title="Account">
         <Card>
           <Row title="Signed in" subtitle={email} />
+          <Row title="Sync status" subtitle="Institution updates and recent issues" href="/sync-status" />
           <Action disabled={signingOut} onPress={signOut} label={signingOut ? 'Signing out…' : 'Sign out'} />
           {failed && <Text accessibilityRole="alert" style={styles.error}>Could not sign out. Try again.</Text>}
         </Card>

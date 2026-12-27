@@ -1,10 +1,86 @@
 # Personal Finance App
 
-**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 9 setup](#iteration-9-setup).
+**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. **Home → Upcoming** shows estimates for confirmed schedules. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 11 setup](#iteration-11-setup).
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 11 setup
+
+### Hosted upgrade from Iteration 10
+
+1. Verify the linked project and preview migrations with Node 24 from the repository root.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote --dry-run
+   ```
+
+   Expect `20261227000600_scheduled_reconciliation.sql` and `20261227000700_sync_diagnostics.sql`. If the three recurring migrations are also pending, complete the [Iteration 10 rollout](#iteration-10-setup) including the authenticated `recurring-actions` function. Review the combined preview before applying anything. A push applies all pending migrations.
+
+2. After approval for the hosted update, apply the reviewed migrations.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote
+   ```
+
+   The migration schedules reconciliation automatically. Keep `PLAID_PRODUCTION_LINKING_ENABLED=false`. Iteration 11 requires no new secrets, Plaid products, Link sessions, worker deployments or cursor resets.
+
+3. Rebuild the bundled iPhone Release with the new SQLite and NetInfo native modules. Connect and unlock the paired phone and follow the [installation guide](#install-the-independent-iphone-release).
+
+   ```sh
+   npm ci --prefix mobile
+   node scripts/install-iphone.mjs
+   ```
+
+4. Open Home while online. Check **Settings → Sync status**, **Accounts** and **View connected activity**. Check **Offline copies** for saved timestamps. If a view is still loading, use **Refresh status** after the first reads finish. In airplane mode, quit and reopen with the same restorable session. Check saved timestamps, transaction details and read-only controls. Turn airplane mode off and confirm the screens refresh. Use the existing Chase connection without making test edits.
+
+### Offline behavior
+
+- The iPhone saves encrypted copies of connected data, separated by project, owner and environment. Signing out clears that owner's copies and device key. Sign-in and edits require connectivity. The app has no offline write queue.
+- Home, current budget and categories, accounts, holdings, the upcoming summary and sync status refresh in the background. The connected ledger saves up to the latest 5,000 visible transactions within 90 profile-local days, including pending entries. Older history requires a connection. Additional charts, month reports, schedules and activity pages are saved as viewed, within retention limits. Category totals come from Supabase and can cover more history than the saved list.
+- **Saved on this device** shows the last successful fetch for a view. The institution sync, balance observation and device fetch can have different dates. A cached forecast describes the window at the time it was saved.
+- **Refresh status** reads the latest server diagnostics. It never initiates a bank refresh. A login warning pauses imports until [renewal on the Mac](docs/chase.md#renew-chase-access). A consent warning allows imports to continue while renewal is pending.
+
+### Local validation
+
+Use a disposable local Supabase database and the [local checks](#run-the-checks). The migration installs the hourly `reconcile-items` job at minute 17. The job queues eligible streams after 24 hours without success. It uses the configured worker environment and preserves pending requests, backoff and leases. The existing minute workers perform synchronization. Run automated checks with synthetic data. Provider experiments belong in Sandbox.
+
+## Iteration 10 setup
+
+### Hosted upgrade from Iteration 9
+
+1. From the repository root with Node 24, verify the linked Supabase project and preview the changes.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote --dry-run
+   ```
+
+   Expect only `20261227000300_recurring_streams.sql`, `20261227000400_recurring_detection.sql` and `20261227000500_recurring_actions.sql`. Review any additional pending migrations separately.
+
+2. After approval for the hosted update, apply the migrations and deploy the authenticated function.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote
+   npx --yes supabase@3.5.0 functions deploy recurring-actions
+   ```
+
+   The detection migration backfills classified history automatically. Keep `PLAID_PRODUCTION_LINKING_ENABLED=false`. No new secrets, Plaid product, reauthorization, cursor reset, worker deployment or scheduled job is required.
+
+3. Connect and unlock the paired iPhone. Run `node scripts/install-iphone.mjs` to update the [independent Release](#install-the-independent-iphone-release) in place. There are no new native dependencies.
+
+4. Open **Home → Upcoming → View recurring → Needs review**. Check the account, dates, amounts and matched transactions. Confirm only schedules you actually want to see. Production edits persist. The first forecast can be empty until you confirm a schedule with a payment or deposit due within 30 days.
+
+### Using recurring activity
+
+- Review suggestions for subscriptions, bills, rent, paychecks and outgoing transfers. The detector uses original merchant or description, account, currency, direction, timing and amounts. Short histories, changing descriptions and irregular amounts can leave a schedule undetected. Open an eligible posted entry under **View connected activity → Set up recurring activity** to create one manually.
+- **Confirmed** lists your schedules. Open one to change its display name or frequency, dismiss it or exclude an individual match. Save schedule changes before confirming. **Dismissed → Restore for review** brings back a rejected schedule. Open a history row to inspect the connected transaction.
+- Home shows up to five estimates. **Upcoming** lists the next 30 calendar days in the profile timezone. Amounts use the median of up to three recent posted matches. Pending activity matching the account, currency, original name, exact amount and expected date within three days marks the existing estimate pending. Missed schedules stop projecting after a three-day grace period until another match arrives.
+- Estimates never create payments or change spending, savings, budgets or net worth. Excluding an occurrence from a schedule leaves budget inclusion unchanged. Card payments and transfers appear only as outgoing transfers.
+
+### Local validation
+
+On an existing disposable local Iteration 9 stack, apply `npx --yes supabase@3.5.0 migration up --local` and restart the local Edge Functions server. Use [the local checks](#run-the-checks) with synthetic data and Sandbox for provider experiments. No Production account is required for automated tests.
 
 ## Iteration 9 setup
 

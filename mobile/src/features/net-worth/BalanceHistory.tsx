@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { getNetWorth, type HistoryRange, ranges } from '../../repositories/net-worth';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, Card, HeroValue, Metric, palette, styles } from '../finance/ui';
+import { CacheNotice, Action, Card, HeroValue, Metric, palette, styles } from '../finance/ui';
 import { BalanceChart } from './BalanceChart';
 import { staleBalance } from './model';
 
@@ -13,13 +13,15 @@ export function BalanceHistory({ accountId, compact = false }: { accountId?: str
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
     range, accountId, report: await getNetWorth(mode, signal, range, accountId),
   }), [range, accountId]);
-  const { data, failed, reload, state, fetchedAt } = useConnectedData(read);
+  const { data, failed, reload, state, fetchedAt, cached, online, viewedAt } = useConnectedData(['balance', accountId ?? null, range], read);
   const report = data?.accountId === accountId ? data?.report : undefined;
   const ready = data?.range === range && report;
   const showChart = !compact && report && report.accounts > 0;
-  const stale = staleBalance(report?.oldest, fetchedAt);
+  const stale = staleBalance(report?.oldest, viewedAt);
   return <View style={{ gap: 10 }}>
-    {failed && <Card>
+    <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+    {!online && failed && range !== '1M' && <Action label="Return to one month" onPress={() => setRange('1M')} />}
+    {online && failed && <Card>
       <Text accessibilityRole="alert" style={styles.error}>Could not refresh balance history. Values may be out of date.</Text>
       <Action label="Retry balance history" onPress={reload} />
     </Card>}

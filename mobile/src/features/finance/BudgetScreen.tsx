@@ -7,20 +7,20 @@ import { BudgetEditor } from '../budgeting/BudgetEditor';
 import { BudgetProgress, CategoryTotals, MonthlyMetrics } from '../budgeting/Summary';
 import { labelMonth, rateLabel, shiftMonth } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, Card, Row, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, Row, Screen, Section, styles } from './ui';
 
 export function BudgetScreen() {
   // Keep a refresh for the same month visible, but never reuse a different
   // month's data or the pre-save version while a new request is pending.
   const [request, setRequest] = useState<{ month: string | null }>({ month: null });
-  const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
-    request, report: await getBudgetMonth(mode, signal, request.month),
-  }), [request]);
-  const { data, failed, state, reload } = useConnectedData(read);
+  const read = useCallback((mode: ConnectionMode, signal: AbortSignal) =>
+    getBudgetMonth(mode, signal, request.month), [request]);
+  const { data, failed, state, reload, readOnly, changed, cached, fetchedAt, online } =
+    useConnectedData(['budget', request.month], read);
   const [editing, setEditing] = useState<{ report: BudgetMonth; mode: ConnectionMode }>();
   const [busy, setBusy] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
-  const report = editing?.report ?? (request === data?.request ? data.report : undefined);
+  const report = editing?.report ?? data;
   const mode = editing?.mode ?? state?.mode;
   function close() {
     setEditing(undefined);
@@ -28,11 +28,12 @@ export function BudgetScreen() {
     setRequest({ month: request.month });
   }
   async function save(action: 'save_budget' | 'copy_previous_month' | 'delete_budget', lines?: Allocation[]) {
-    if (!mode || !report || busy) return;
+    if (!mode || !report || busy || readOnly || state?.mode !== mode) return;
     setBusy(true);
     setSaveFailed(false);
     try {
       await changeBudget(mode, report, action, lines);
+      changed?.('budget');
       close();
     } catch {
       setSaveFailed(true);
@@ -45,8 +46,9 @@ export function BudgetScreen() {
     setRequest({ month: value });
   }
   return <Screen title="Budget" subtitle={mode && (mode === 'production' ? 'Chase' : 'Sandbox')}>
+    <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
     {failed && <Card>
-      <Text accessibilityRole="alert" style={styles.error}>Could not refresh this month. Amounts may be out of date.</Text>
+      {online && <Text accessibilityRole="alert" style={styles.error}>Could not refresh this month. Amounts may be out of date.</Text>}
       <Action label="Retry" onPress={reload} />
       {!report && request.month && <Action label="This month" onPress={() => navigate(null)} />}
     </Card>}
@@ -59,13 +61,13 @@ export function BudgetScreen() {
           <Action label="Next month" disabled={busy} onPress={() => navigate(shiftMonth(report.month, 1))} />
         </View>}
       </Section>
-      {editing ? <BudgetEditor report={report} busy={busy} failed={saveFailed} onCancel={close}
+      {editing ? <BudgetEditor report={report} busy={busy} readOnly={readOnly} failed={saveFailed} onCancel={close}
         onSave={(lines) => save('save_budget', lines)} onDelete={() => save('delete_budget')} /> : <>
         <MonthlyMetrics report={report} showAllocation />
         <BudgetProgress report={report} />
-        <Action label={report.version ? 'Edit budget' : 'Create budget'} disabled={busy} emphasis
+        <Action label={report.version ? 'Edit budget' : 'Create budget'} disabled={busy || readOnly} emphasis
           onPress={() => { setEditing({ report, mode }); setSaveFailed(false); }} />
-        {report.canCopy && <Action label="Copy previous month" disabled={busy} onPress={() => save('copy_previous_month')} />}
+        {report.canCopy && <Action label="Copy previous month" disabled={busy || readOnly} onPress={() => save('copy_previous_month')} />}
         {saveFailed && <Text accessibilityRole="alert" style={styles.error}>Could not copy last month. Refresh and try again.</Text>}
         {[...sections, 'Unbudgeted'].map((section) => {
           const lines = report.categories.filter((c) => section === 'Unbudgeted' ? !c.section && c.entries : c.section === section);

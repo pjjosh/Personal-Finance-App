@@ -1607,26 +1607,24 @@ Net-worth history. See [setup and rollout](../README.md#iteration-9-setup).
 
 ## Iteration 10
 
-Recurring transactions.
+Recurring transactions. See [setup and rollout](../README.md#iteration-10-setup).
 
-Build:
-
-* subscription detection
-* recurring income
-* upcoming payments
+* Supabase stores owner decisions in `recurring_streams` and associations and individual exclusions in `recurring_stream_transactions`. A transaction has at most one membership. The detector reads posted, classified activity after reconciliation and transfer matching. It refreshes affected accounts under the existing profile lock. The migration also backfills existing history.
+* Suggestions group original normalized merchant or description by owner, provider, account, currency and flow. Weekly, biweekly, monthly and quarterly schedules require at least three observations, semimonthly schedules four and annual schedules two with closer amount agreement. Calendar projections preserve month ends. Only outgoing transfers qualify, including card payments. Refunds, conflicts, unresolved transfer candidates and investment activity stay out.
+* The authenticated `recurring-actions` Edge Function validates owner, mode and edit versions. The owner can confirm, dismiss, restore, rename or change the frequency of a stream, exclude or restore an occurrence, and start a schedule from an eligible posted transaction. Explicit decisions survive reprocessing.
+* Caller-RLS views provide visible streams, transaction options and paged evidence. `get_recurring_overview` returns candidate counts and a bounded 30-day forecast for confirmed schedules in the profile timezone. Matching pending activity marks an estimate pending. No schedule writes to the financial ledger, budget summaries or balances.
+* Home displays the first five upcoming estimates. Protected screens under Home and Connected activity provide review, editing and history. Sample activity remains separate.
 
 ---
 
 ## Iteration 11
 
-Offline/cache and reliability.
+Offline cache and reliability. See [setup and rollout](../README.md#iteration-11-setup).
 
-Build:
-
-* SQLite cache
-* offline reads
-* scheduled reconciliation
-* sync diagnostics
+* The signed-in session owns a TanStack Query client. The iPhone reads encrypted, versioned Expo SQLite snapshots while checking the current environment online. The last verified mode scopes offline reads only. Owner changes cancel outstanding work and remove the old device key and rows. The cache is disposable. Background refresh runs on launch, foreground and reconnect. Screen focus and manual refresh revalidate individual views.
+* A caller-RLS `get_recent_activity` RPC returns one consistent 90-day window of visible, non-superseded ledger entries in profile-local dates. The app pages up to 5,000 saved entries, replacing the snapshot atomically. It keeps exact amounts and quantities as text. Budget reports, holdings, net worth and recurring estimates retain their server semantics. Successful online mutations invalidate dependent datasets. Offline screens support reads only.
+* Supabase Cron calls `private.reconcile_items` hourly. Discovered Items with active accounts in the worker environment are eligible after 24 hours without a successful import. A reconciliation fills idle transaction, holdings and investment activity slots independently, preserving existing retries, history ranges, leases and login pauses. The original ticketed Edge Functions consume this work.
+* The owner-scoped `get_sync_diagnostics` RPC exposes visible institutions, stream health, queue state, timestamps, recent counts and allowlisted issues. Settings and Accounts use these results. A successful phone refresh does not advance the institution sync or the account balance observation.
 
 ---
 

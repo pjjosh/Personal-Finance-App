@@ -7,7 +7,7 @@ import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { pageSize } from '../../repositories/ledger';
 import { useConnectedData } from '../connect/use-connected-data';
 import { EntryRow } from '../finance/ConnectedActivityScreen';
-import { Action, Card, Screen, styles } from '../finance/ui';
+import { CacheNotice, Action, Card, Screen, styles } from '../finance/ui';
 import { CategoryTotals } from './Summary';
 import { labelMonth, shiftMonth } from './model';
 
@@ -22,12 +22,14 @@ export function BudgetCategoryScreen() {
     const rows = await getBudgetActivity(mode, signal, month, shiftMonth(month, 1), report.currency, id, page);
     return { line, rows, page, month, currency: report.currency };
   }, [id, month, page]);
-  const { data, failed, reload } = useConnectedData(read);
+  const { data, failed, reload, cached, online, fetchedAt } = useConnectedData(['category', id, month, page], read);
   const result = data?.line.id === id && data.month === month && data.page === page ? data : undefined;
   return <Screen title={result?.line.name ?? 'Category'} detail subtitle={result && labelMonth(result.month)}>
-    {failed && <Text accessibilityRole="alert" style={styles.error}>Could not refresh category activity.</Text>}
+    <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+    {online && failed && <Text accessibilityRole="alert" style={styles.error}>Could not refresh category activity.</Text>}
     {!result && !failed && <Text style={styles.muted}>Loading transactions…</Text>}
     {page > 0 && <Action label="Newer transactions" onPress={() => setPage(page - 1)} />}
+    {cached && <Text style={styles.muted}>Only saved recent transactions are listed. Category totals cover the full month.</Text>}
     {result && <>
       <Card><CategoryTotals line={result.line} currency={result.currency} /></Card>
       <Card>

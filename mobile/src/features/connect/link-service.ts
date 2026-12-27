@@ -10,9 +10,9 @@ export type LinkState = {
   review: boolean;
 };
 
-export async function getLinkState(): Promise<LinkState> {
+export async function getLinkState(signal?: AbortSignal): Promise<LinkState> {
   if (!supabase) throw new Error('Connection service unavailable');
-  const { data, error } = await supabase.functions.invoke('create-link-token', { body: { action: 'status' } });
+  const { data, error } = await supabase.functions.invoke('create-link-token', { body: { action: 'status' }, signal });
   if (error || (data?.mode !== 'sandbox' && data?.mode !== 'production') ||
     typeof data.enabled !== 'boolean' || typeof data.linked !== 'boolean' ||
     typeof data.busy !== 'boolean' || !Array.isArray(data.items)) {

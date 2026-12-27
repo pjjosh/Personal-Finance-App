@@ -54,3 +54,6 @@ verify_jwt = true
 
 [functions.budget-actions]
 verify_jwt = true
+
+[functions.recurring-actions]
+verify_jwt = true

@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { type Entry, getActivity, pageSize } from '../../repositories/ledger';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, Card, ChoiceList, LinkText, Row, Screen, styles } from './ui';
+import { CacheNotice, Action, Card, ChoiceList, LinkText, Row, Screen, styles } from './ui';
 
 export function flowLabel(entry: Entry) {
   if (entry.cashflow_source === 'card_payment') return 'Card payment';
@@ -27,17 +27,20 @@ export function ConnectedActivityScreen() {
   const [review, setReview] = useState(false);
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) =>
     ({ page, review, rows: await getActivity(mode, signal, page, review) }), [page, review]);
-  const { data, state, failed, reload } = useConnectedData(read);
+  const { data, state, failed, reload, cached, online, fetchedAt } = useConnectedData(['activity', page, review], read);
   const rows = data?.page === page && data.review === review ? data.rows : undefined;
   return (
     <Screen title="Connected activity" detail subtitle={state && (state.mode === 'production' ? 'Chase' : 'Sandbox')}>
       <ChoiceList label="Show" selected={review ? 'review' : 'all'}
         options={[{ value: 'all', label: 'All activity' }, { value: 'review', label: 'Needs review' }]}
         onSelect={(value) => { setReview(value === 'review'); setPage(0); }} />
+      <LinkText href="/recurring">Manage recurring activity</LinkText>
       <LinkText href="/category-rules">Manage category rules</LinkText>
       <Card>
-        {failed && <Text accessibilityRole="alert" style={styles.error}>Could not refresh transactions.</Text>}
+        <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+        {online && failed && <Text accessibilityRole="alert" style={styles.error}>Could not refresh transactions.</Text>}
         {!rows && !failed && <Text style={styles.muted}>Loading transactions…</Text>}
+        {cached && <Text style={styles.muted}>Recent activity only · Up to 90 days and 5,000 transactions. Reconnect for full history.</Text>}
         {rows?.length === 0 && <Text style={styles.muted}>{review ? 'Nothing needs review.' : 'No transactions on this page.'}</Text>}
         {page > 0 && <Action label="Newer transactions" onPress={() => setPage(page - 1)} />}
         {rows?.slice(0, pageSize).map((entry) => <EntryRow key={entry.id} entry={entry} />)}
