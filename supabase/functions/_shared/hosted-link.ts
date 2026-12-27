@@ -1,6 +1,7 @@
 import {
   checkOwner,
   environment,
+  investmentBanks,
   linkingEnabled,
   webhookUrl,
 } from "./environment.ts";
@@ -40,6 +41,11 @@ export async function recoverLink(ticket: string) {
   const key = await loadItemKey();
   const plaid = plaidClient();
   let institution = job.institution;
+  const expected = job.product === "investments" ? institution : "ins_56";
+  if (
+    mode === "production" && job.product === "investments" &&
+    !Object.values(investmentBanks).some((id) => id === expected)
+  ) return await finish("review");
   let token: string;
   // Once checkpointed, discovery is independent of URL expiry and the new-Item switch.
   if (job.encrypted_link) {
@@ -56,7 +62,7 @@ export async function recoverLink(ticket: string) {
       job.update === true,
     );
     if (session.state === "exchange") {
-      if (job.update !== false || !linkingEnabled()) {
+      if (job.update !== false || !linkingEnabled(expected)) {
         return await finish("review");
       }
       webhookUrl();
@@ -92,12 +98,18 @@ export async function recoverLink(ticket: string) {
     );
   }
   const bank = await plaid.discoverAccounts(token);
+  if (job.product === "investments") {
+    bank.accounts = bank.accounts.filter((a) => a.type === "investment");
+    if (!bank.accounts.length) return await finish("review");
+  }
   if (
-    (mode === "production" && bank.institutionId !== "ins_56") ||
+    (mode === "production" && bank.institutionId !== expected) ||
     (!job.update && bank.institutionId !== institution)
   ) {
     // Never remove an existing Item during a repair.
-    if (!job.update && mode === "production") await plaid.removeItem(token);
+    if (!job.update && mode === "production" && job.product !== "investments") {
+      await plaid.removeItem(token);
+    }
     return await finish("review");
   }
   await rpc("finish_hosted_job", {

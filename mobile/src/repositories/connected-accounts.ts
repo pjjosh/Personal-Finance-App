@@ -2,8 +2,18 @@ import { supabase } from '../lib/supabase';
 
 export type ConnectionMode = 'sandbox' | 'production';
 
-type ConnectedAccount = {
+export type InvestmentStatus = {
+  account_id: string;
+  holdings_at: string | null;
+  activity_at: string | null;
+  health: 'healthy' | 'syncing' | 'stale' | 'needs_attention' | 'error';
+};
+
+export type ConnectedAccount = {
   id: string;
+  type: string;
+  subtype: string | null;
+  investment?: InvestmentStatus;
   name: string;
   institution: string | undefined;
   balanceMinor: string | null;
@@ -13,6 +23,8 @@ type ConnectedAccount = {
 
 type AccountRow = {
   id: string;
+  type: string;
+  subtype: string | null;
   name: string;
   nickname: string | null;
   institutions: { name: string } | null;
@@ -25,7 +37,7 @@ export async function getConnectedAccounts(mode: ConnectionMode, signal: AbortSi
   if (!supabase) throw new Error('Supabase is unavailable');
   const { data, error } = await supabase
     .from('accounts')
-    .select('id, name, nickname, current_balance_minor::text, currency_code, balance_as_of, institutions(name)')
+    .select('id, type, subtype, name, nickname, current_balance_minor::text, currency_code, balance_as_of, institutions(name)')
     .eq('provider', provider(mode))
     .eq('is_active', true)
     .eq('is_hidden', false)
@@ -34,8 +46,18 @@ export async function getConnectedAccounts(mode: ConnectionMode, signal: AbortSi
     .overrideTypes<AccountRow[], { merge: false }>();
   if (error) throw error;
 
+  const statuses = new Map<string, InvestmentStatus>();
+  if (data.some(a => a.type === 'investment')) {
+    const status = await supabase.rpc('investment_status', { p_provider: provider(mode) }).abortSignal(signal)
+      .overrideTypes<InvestmentStatus[], { merge: false }>();
+    if (status.error || !Array.isArray(status.data)) throw new Error('Investment status unavailable');
+    for (const row of status.data) statuses.set(row.account_id, row);
+  }
   return data.map((account) => ({
     id: account.id,
+    type: account.type,
+    subtype: account.subtype,
+    investment: statuses.get(account.id),
     name: account.nickname || account.name,
     institution: account.institutions?.name,
     balanceMinor: account.current_balance_minor,

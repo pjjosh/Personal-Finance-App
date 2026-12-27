@@ -16,6 +16,7 @@ export class PlaidError extends Error {
     readonly status: number,
     readonly paginationChanged = false,
     readonly loginRequired = false,
+    readonly notReady = false,
   ) {
     super("Plaid request failed");
   }
@@ -50,22 +51,29 @@ export function plaidClient() {
         response.status,
         error?.error_code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION",
         error?.error_code === "ITEM_LOGIN_REQUIRED",
+        error?.error_code === "PRODUCT_NOT_READY",
       );
     }
     return object(parsePlaidJson(await response.text()));
   }
 
   return {
-    async createHostedLink(userId: string, accessToken?: string) {
+    async createHostedLink(
+      userId: string,
+      accessToken?: string,
+      product: "transactions" | "investments" = "transactions",
+    ) {
       if (accessToken !== undefined) validateAccessToken(accessToken);
       const result = await request("/link/token/create", {
         user: { client_user_id: userId },
         client_name: "Personal Finance",
         language: "en",
         country_codes: ["US"],
-        ...(accessToken
-          ? { access_token: accessToken }
-          : { products: ["transactions"] }),
+        ...(accessToken ? { access_token: accessToken } : {
+          products: [product],
+          ...(product === "investments" &&
+            { investments: { async_update: true } }),
+        }),
         webhook: webhookUrl(),
         hosted_link: { is_mobile_app: false, url_lifetime_seconds: 900 },
       });
@@ -153,6 +161,24 @@ export function plaidClient() {
         count: 500,
       });
     },
+    holdings(accessToken: string) {
+      return request("/investments/holdings/get", {
+        access_token: accessToken,
+      });
+    },
+    investmentPage(
+      accessToken: string,
+      start: string,
+      end: string,
+      offset: number,
+    ) {
+      return request("/investments/transactions/get", {
+        access_token: accessToken,
+        start_date: start,
+        end_date: end,
+        options: { count: 500, offset },
+      });
+    },
     async exchangePublicToken(publicToken: string) {
       const result = await request("/item/public_token/exchange", {
         public_token: publicToken,
@@ -187,13 +213,26 @@ export function plaidClient() {
   };
 }
 
+const exactFields = new Set([
+  "current",
+  "available",
+  "amount",
+  "quantity",
+  "price",
+  "fees",
+  "institution_price",
+  "institution_value",
+  "cost_basis",
+  "close_price",
+]);
+
 function parsePlaidJson(json: string): unknown {
   // Retain the original decimal text before converting to integer minor units.
   return JSON.parse(
     json,
     (key: string, value: unknown, context?: { source: string }) => {
       if (
-        (key === "current" || key === "available" || key === "amount") &&
+        exactFields.has(key) &&
         typeof value === "number"
       ) {
         return requiredString(context?.source);
@@ -248,7 +287,7 @@ export function currencyDigits(currency: string): number {
     .resolvedOptions().maximumFractionDigits!;
 }
 
-function normalizeAccounts(accounts: unknown) {
+export function normalizeAccounts(accounts: unknown) {
   if (!Array.isArray(accounts)) throw new Error("Missing Plaid accounts");
   return accounts.map((entry: unknown) => {
     const account = object(entry);

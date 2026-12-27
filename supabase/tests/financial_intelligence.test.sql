@@ -178,5 +178,13 @@ select is((select count(*) from connected_ledger),0::bigint,'The ledger view res
 select is((select count(*) from category_rules),0::bigint,'Rules are private to owner');
 select is((select count(*) from transfer_candidates),0::bigint,'Candidates are private to owner');
 reset role;
+select pg_temp.sync(jsonb_build_array(
+  pg_temp.tx('contribution','bank',-25450,'Brokerage funding','TRANSFER_OUT','TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS'),
+  pg_temp.tx('withdrawal','bank',8100,'Brokerage withdrawal','TRANSFER_IN','TRANSFER_IN_INVESTMENT_AND_RETIREMENT_FUNDS')
+));
+select is((select count(*) from ledger where provider_transaction_id in ('contribution','withdrawal')
+  and cashflow_type='transfer'),2::bigint,'Both directions of brokerage funding are transfers');
+select ok(not exists(select from budget_entries b join ledger l on l.id=b.id
+  where l.provider_transaction_id in ('contribution','withdrawal','buy')),'Investments and brokerage funding stay out of budgets');
 select * from finish();
 rollback;

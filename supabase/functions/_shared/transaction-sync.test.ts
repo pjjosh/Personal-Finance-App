@@ -1,5 +1,6 @@
 import { deepStrictEqual, equal, throws } from "node:assert/strict";
 import { handler as worker } from "../sync-transactions/index.ts";
+import { handler as invest } from "../sync-investments/index.ts";
 import { handler as webhook } from "../plaid-webhook/index.ts";
 import { exportJWK, generateKeyPair, SignJWT } from "npm:jose@6.1.3";
 import { loadItemKey, sealToken } from "./token-encryption.ts";
@@ -346,6 +347,13 @@ Deno.test("Webhook verifies exact body, fresh signature and environment before q
       count++;
       return Response.json(null);
     }
+    if (pathname.endsWith("/queue_investment_webhook")) {
+      equal(body.p_plaid_item_id, "item");
+      equal(body.p_full, count === 5 || count === 6);
+      equal(body.p_stream, count === 4 ? "holdings" : "activity");
+      count++;
+      return Response.json(null);
+    }
     equal(pathname, "/rest/v1/rpc/queue_plaid_webhook");
     deepStrictEqual(body, {
       p_plaid_item_id: "item",
@@ -393,6 +401,24 @@ Deno.test("Webhook verifies exact body, fresh signature and environment before q
     });
     equal((await send(login, await sign(login))).status, 200);
     equal(count, 4);
+    for (
+      const [webhook_type, webhook_code, cancelled_investments_transactions]
+        of [
+          ["HOLDINGS", "DEFAULT_UPDATE", 0],
+          ["INVESTMENTS_TRANSACTIONS", "HISTORICAL_UPDATE", 0],
+          ["INVESTMENTS_TRANSACTIONS", "DEFAULT_UPDATE", 1],
+          ["INVESTMENTS_TRANSACTIONS", "DEFAULT_UPDATE", 0],
+        ]
+    ) {
+      const body = JSON.stringify({
+        ...event,
+        webhook_type,
+        webhook_code,
+        cancelled_investments_transactions,
+      });
+      equal((await send(body, await sign(body))).status, 200);
+    }
+    equal(count, 8);
   });
 });
 
@@ -442,5 +468,138 @@ Deno.test("A Production worker keeps importing with new links disabled", async (
     );
     equal((await run()).status, 200);
     equal(commits, 1);
+  });
+});
+
+Deno.test("Investment jobs preserve exact fields, paginate, and fail closed on inconsistent history", async () => {
+  let ciphertext = "";
+  let scenario = "holdings";
+  const commits: JsonObject[] = [];
+  const failures: unknown[] = [];
+  const accounts = [{
+    account_id: "acct",
+    type: "investment",
+    name: "Schwab",
+    balances: { current: 120, iso_currency_code: "USD" },
+  }];
+  const securities = [{ security_id: "s", name: "Fund" }];
+  await mocked(({ pathname }, body) => {
+    switch (pathname) {
+      case "/rest/v1/rpc/claim_investment_sync":
+        return Response.json(
+          scenario === "stale" ? null : {
+            run_id: "run",
+            user_id: "owner",
+            plaid_item_id: "item",
+            registered_webhook: webhookUrl,
+            ciphertext,
+            stream: scenario === "holdings" ? "holdings" : "activity",
+            start: "2026-01-01",
+            end: "2026-12-31",
+          },
+        );
+      case "/investments/holdings/get":
+        return new Response(
+          JSON.stringify({
+            accounts,
+            securities,
+            holdings: [{
+              account_id: "acct",
+              security_id: "s",
+              iso_currency_code: "USD",
+              quantity: "Q",
+              institution_value: "V",
+              cost_basis: null,
+              institution_price: "P",
+            }],
+          }).replace('"Q"', "0.1234567890123456789")
+            .replace('"V"', "90071992547409.93").replace('"P"', "0.00000123"),
+        );
+      case "/investments/transactions/get": {
+        if (scenario === "pending") {
+          return Response.json({ error_code: "PRODUCT_NOT_READY" }, {
+            status: 400,
+          });
+        }
+        if (scenario === "login") {
+          return Response.json({ error_code: "ITEM_LOGIN_REQUIRED" }, {
+            status: 400,
+          });
+        }
+        equal(body.start_date, "2026-01-01");
+        const offset = (body.options as JsonObject).offset;
+        const first = offset === 0;
+        return Response.json({
+          accounts,
+          securities,
+          total_investment_transactions: !first && scenario === "changing"
+            ? 3
+            : 2,
+          investment_transactions: !first && scenario === "missing" ? [] : [{
+            investment_transaction_id: first || scenario === "duplicate"
+              ? "one"
+              : "two",
+            account_id: "acct",
+            date: "2026-12-01",
+            security_id: first ? "s" : null,
+            iso_currency_code: "USD",
+            amount: first ? 12.34 : -4.5,
+            type: first ? "buy" : "cash",
+            subtype: first ? "buy" : "qualified dividend",
+            fees: first ? 0.02 : null,
+          }],
+        });
+      }
+      case "/rest/v1/rpc/complete_investment_sync":
+        commits.push(body.p_batch as JsonObject);
+        return Response.json(null);
+      case "/rest/v1/rpc/fail_investment_sync":
+        failures.push(body.p_error);
+        return Response.json(null);
+      default:
+        throw Error("Unexpected investment call");
+    }
+  }, async () => {
+    ciphertext = await sealToken(
+      await loadItemKey(),
+      "access-sandbox-test",
+      "owner",
+      "item",
+    );
+    const runInvestment = async () =>
+      (await invest(
+        new Request("https://worker.test", {
+          method: "POST",
+          body: JSON.stringify({ ticket }),
+        }),
+      )).status;
+    equal(await runInvestment(), 200);
+    const position = (commits[0].rows as JsonObject[])[0];
+    equal(position.quantity, "0.1234567890123456789");
+    equal(position.price, "0.00000123");
+    equal(position.value, "9007199254740993");
+    equal(position.basis, null);
+    scenario = "history";
+    equal(await runInvestment(), 200);
+    equal(commits[1].pages, 2);
+    const [buy, dividend] = commits[1].rows as JsonObject[];
+    equal(buy.amount, "-1234");
+    equal(buy.fees, "2");
+    equal(dividend.amount, "450");
+    equal(dividend.kind, "dividend");
+    equal(dividend.security, null);
+    for (scenario of ["changing", "missing", "duplicate", "pending", "login"]) {
+      equal(await runInvestment(), 503);
+    }
+    scenario = "stale";
+    equal(await runInvestment(), 403);
+    equal(commits.length, 2);
+    deepStrictEqual(failures, [
+      "pagination_error",
+      "pagination_error",
+      "pagination_error",
+      "not_ready",
+      "login_required",
+    ]);
   });
 });

@@ -685,7 +685,7 @@ The hosted project synchronizes an existing Chase Item in Production. Local deve
 Initial activation requires Sandbox validation and two separate owner approvals.
 
 1. **Prepare Production.** Switch the hosted Edge Functions and transaction worker to Production together. Keep `PLAID_PRODUCTION_LINKING_ENABLED=false` and preserve the encryption key and Sandbox records.
-2. **Authorize Chase.** After owner sign-in, briefly enable new linking for the first connection. The database allows one Production claim and Item per owner. The server checks Chase (`ins_56`) before exchange and again during account discovery. Once the server saves the encrypted Item, turn new linking off and verify the initial import.
+2. **Authorize Chase.** After owner sign-in, briefly enable new linking for the first connection. The database reserves one Chase claim and Item per owner. Fidelity and Schwab each have a separate slot after Chase discovery. The server checks Chase (`ins_56`) before exchange and again during account discovery. Once the server saves the encrypted Item, turn new linking off and verify the initial import.
 
 The switch controls creation of new Production Items, including the initial Link session and token exchange. With the switch off, account discovery can resume from a saved Item, signed webhooks can queue synchronization, and the owner can renew access through update mode. See the [Chase operating guide](chase.md).
 
@@ -1584,15 +1584,13 @@ Monthly budgeting. See [setup and rollout](../README.md#iteration-7-setup).
 
 ## Iteration 8
 
-Investments.
+Investments. See [Investment setup and activation limits](../README.md#iteration-8-setup).
 
-Build:
-
-* securities
-* holdings
-* investment transactions
-* Fidelity
-* Schwab
+* The Mac requests an Investments session for retirement and brokerage accounts. The server saves the product through exchange and recovery. Existing Items default to Transactions. Update mode keeps the original Item and product. Production accepts only separately confirmed Fidelity (`ins_12`) and Charles Schwab (`ins_11`) investment sessions after Chase discovery. Each uses a separate reservation. The server checks an institution-specific expiry at both reservation and exchange. The operator restores the switch to false after the checkpoint or an interrupted attempt.
+* Discovery and repair queue holdings and activity independently. Cron dispatches one run per Item to `sync-investments` using a single-use ticket. Verified holdings and investment transaction updates coalesce while a run is in progress. Login errors pause both queues. Operational errors and retry timestamps stay private.
+* A complete import updates securities by owner, provider and stable ID. Current holdings combine contribution sources within the same account, security and currency. A partial cost basis stays unknown. Quantities and unit prices use exact decimals. Account balances come from the institution and are never added to the value of positions.
+* Activity uses date ranges with offset pagination. Initial import, asynchronous history readiness, cancellations and manual retries request up to 24 months. A one-time check after five minutes covers delayed initial history. Regular updates overlap the last successful fetch by 30 days. Only a validated, complete range can retire missing transactions. Older history survives.
+* The iPhone reads visible investment accounts, exact values as text, and paginated investment activity under owner RLS. A restricted status function exposes per-account freshness and health. Investment activity stays separate from `transactions`, `budget_entries` and monthly totals.
 
 ---
 

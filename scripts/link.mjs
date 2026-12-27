@@ -16,7 +16,7 @@ const messages = {
   ready: 'Complete. Reopen Accounts on your phone.',
   exited: 'Link closed without completion.',
   duplicate: 'Already connected. Use reauth for the existing connection.',
-  wrong_bank: 'Only Chase is enabled. Check the Plaid Dashboard before trying again.',
+  wrong_bank: 'The selected institution did not match the requested one. Check the Plaid Dashboard before trying again.',
   expired: 'Link expired. Check the Dashboard before retrying a live connection.',
   review: 'Stopped for review. Check the Plaid Dashboard and server state before any retry.',
 };
@@ -31,7 +31,9 @@ export function openHosted(url, run = spawnSync) {
   if (result.status !== 0) throw Error('Browser unavailable');
 }
 
-export async function link({ config, action, ask, show, open = openHosted, pause = sleep, request = fetch }) {
+const names = { chase: 'Chase', fidelity: 'Fidelity', schwab: 'Charles Schwab' };
+
+export async function link({ config, action, investments = false, bank, ask, show, open = openHosted, pause = sleep, request = fetch }) {
   const { url, key } = config;
   let jwt;
   async function post(path, data) {
@@ -73,20 +75,32 @@ export async function link({ config, action, ask, show, open = openHosted, pause
   jwt = auth.access_token;
   try {
     let state = await status();
-    // Sign in before the first Production window opens. Only the server can enable linking.
-    if (action === 'connect' && state.mode === 'production' && state.configured &&
-        state.enabled === false && !state.busy && !state.latest && state.items?.length === 0) {
-      show('Signed in. Chase linking is disabled. Keep this terminal open for up to 10 minutes.');
+    if (bank && (action !== 'connect' || state.mode !== 'production' ||
+        !['fidelity', 'schwab'].includes(bank) || !state.investmentBanks?.includes(bank))) {
+      show('Connection unavailable or already reserved. Check status before trying again.');
+      return false;
+    }
+    if (investments && (action !== 'connect' || state.mode !== 'sandbox')) {
+      show('Investment linking is available in Sandbox only.');
+      return false;
+    }
+    // Sign in before the Production window opens. Only the server can enable linking.
+    const firstChase = !bank && state.enabled === false && !state.latest && state.items?.length === 0;
+    if (action === 'connect' && state.mode === 'production' && state.configured && !state.busy &&
+        (firstChase || (bank && state.investmentLinking === false))) {
+      const previous = state.latest?.id;
+      show('Signed in. ' + names[bank ?? 'chase'] + ' linking is disabled. Keep this terminal open for up to 10 minutes.');
       const timeout = AbortSignal.timeout(10 * 60 * 1000);
       try {
         await ask('Press Enter after linking is enabled', false, timeout);
       } catch (error) {
         if (!timeout.aborted) throw error;
-        show('Wait expired. No Chase connection was started.');
+        show('Wait expired. No connection was started.');
         return false;
       }
       state = await status();
-      if (state.mode !== 'production' || state.items?.length !== 0 || state.latest) {
+      if (state.mode !== 'production' || (bank ? state.latest?.id !== previous || !state.investmentBanks?.includes(bank)
+        : state.items?.length !== 0 || state.latest)) {
         show('Connection status changed. Check the existing session before proceeding.');
         return false;
       }
@@ -101,20 +115,23 @@ export async function link({ config, action, ask, show, open = openHosted, pause
     if (action === 'status') return true;
     if (busy) return false;
     let itemId;
+    let selected = bank ?? 'chase';
     if (action === 'reauth') {
       if (!items.length) { show('No existing Item in this environment.'); return false; }
       const index = items.length === 1 ? 1 : Number(await ask('Connection number'));
       itemId = items[index - 1]?.id;
       if (!itemId) throw Error('Invalid selection');
-    } else if (!enabled) {
+      selected = items[index - 1].bank ?? (items[index - 1].name === 'Chase' ? 'chase' : undefined);
+    } else if (!(bank ? state.investmentLinking : enabled)) {
       show('New connections disabled. For an existing bank use reauth.');
       return false;
     }
     if (mode === 'production') {
-      const phrase = itemId ? 'REAUTH CHASE' : 'CONNECT CHASE';
-      if (await ask('Real Chase accounts. Type ' + phrase + ' to proceed') !== phrase) return false;
+      if (!Object.hasOwn(names, selected)) return false;
+      const phrase = (itemId ? 'REAUTH ' : 'CONNECT ') + selected.toUpperCase();
+      if (await ask('Real ' + names[selected] + ' accounts. Type ' + phrase + ' to proceed') !== phrase) return false;
     } else show('Use Sandbox test credentials only.');
-    const session = await invoke({ action, itemId, confirm: mode });
+    const session = await invoke({ action, itemId, confirm: mode, ...((investments || bank) && { product: 'investments', bank }) });
     open(session.url);
     show('Finish in the browser. The server can finish even if you close this terminal.');
     for (let i = 0; i < 100; i++) {
@@ -136,10 +153,15 @@ export async function link({ config, action, ask, show, open = openHosted, pause
 }
 
 async function main() {
-  const [action, flag, ...rest] = process.argv.slice(2);
-  if (!['status', 'connect', 'reauth'].includes(action) || (flag && flag !== '--hosted') || rest.length ||
+  const [action, ...flags] = process.argv.slice(2);
+  const investments = flags.includes('--investments');
+  const banks = flags.filter(f => ['--fidelity', '--schwab'].includes(f));
+  const bank = banks[0]?.slice(2);
+  if (!['status', 'connect', 'reauth'].includes(action) || flags.some(f => !['--hosted','--investments','--fidelity','--schwab'].includes(f)) ||
+      new Set(flags).size !== flags.length || ((investments || bank) && action !== 'connect') ||
+      (bank && (investments || banks.length !== 1 || !flags.includes('--hosted'))) ||
       !process.stdin.isTTY) {
-    console.error('Use node scripts/link.mjs status|connect|reauth [--hosted] from a terminal.');
+    console.error('Use node scripts/link.mjs status|connect|reauth [--hosted]. For connect, choose --investments in Sandbox or --hosted with --fidelity or --schwab.');
     process.exitCode = 1;
     return;
   }
@@ -155,7 +177,7 @@ async function main() {
     return answer;
   };
   try {
-    if (!await link({ config: readConfig(flag === '--hosted'), action, ask, show: console.log })) process.exitCode = 1;
+    if (!await link({ config: readConfig(flags.includes('--hosted')), action, investments, bank, ask, show: console.log })) process.exitCode = 1;
   } catch {
     console.error('Check the selected environment file, email sign-in and backend. If Plaid opened, check the session before starting another link.');
     process.exitCode = 1;

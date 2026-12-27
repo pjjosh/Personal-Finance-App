@@ -24,6 +24,7 @@ export default function RootLayout() {
         <Stack.Protected guard={Boolean(session)}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="connected-activity" options={detailOptions} />
+          <Stack.Screen name="connected-account/[id]" options={detailOptions} />
           <Stack.Screen name="connected-transaction/[id]" options={detailOptions} />
           <Stack.Screen name="budget-category/[id]" options={detailOptions} />
           <Stack.Screen name="category-rules" options={detailOptions} />

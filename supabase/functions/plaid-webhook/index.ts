@@ -9,6 +9,24 @@ export const handler = serve(async (request) => {
   if (event.environment !== environment()) {
     throw new RequestError(400, "invalid_environment");
   }
+  const holdings = event.webhook_type === "HOLDINGS";
+  const activity = event.webhook_type === "INVESTMENTS_TRANSACTIONS";
+  const historical = activity && event.webhook_code === "HISTORICAL_UPDATE";
+  if (
+    historical ||
+    ((holdings || activity) && event.webhook_code === "DEFAULT_UPDATE")
+  ) {
+    if (typeof event.item_id !== "string" || !event.item_id) {
+      throw new RequestError(400, "invalid_event");
+    }
+    await rpc("queue_investment_webhook", {
+      p_environment: environment(),
+      p_plaid_item_id: event.item_id,
+      p_stream: holdings ? "holdings" : "activity",
+      p_full: historical ||
+        (activity && event.cancelled_investments_transactions !== 0),
+    });
+  }
   if (
     event.webhook_type === "TRANSACTIONS" &&
     event.webhook_code === "SYNC_UPDATES_AVAILABLE"

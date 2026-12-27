@@ -28,6 +28,10 @@ export function ConnectScreen() {
                 {state.enabled && <>
                   <Text style={styles.body}>Connect a new institution</Text>
                   <Text selectable style={styles.rowTitle}>node scripts/link.mjs connect</Text>
+                  {state.mode === 'sandbox' && <>
+                    <Text style={styles.body}>Connect a retirement or brokerage account in Sandbox</Text>
+                    <Text selectable style={styles.rowTitle}>node scripts/link.mjs connect --investments</Text>
+                  </>}
                 </>}
                 {!state.enabled && !state.linked && <Text style={styles.muted}>New connections are disabled.</Text>}
               </>}

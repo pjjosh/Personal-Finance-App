@@ -172,3 +172,61 @@ test('installer requires an explicit team and physical device and always signs R
   assert.ok(args.includes('CODE_SIGN_IDENTITY=Apple Development'));
   assert.ok(args.includes('-allowProvisioningUpdates'));
 });
+
+test('investment connections request Sandbox Investments and reject Production before Link', async () => {
+  for (const mode of ['sandbox', 'production']) {
+    let opened = false;
+    const connected = await link({
+      config: { url: 'http://127.0.0.1:54321', key: 'example' }, action: 'connect', investments: true,
+      ask: () => 'test', show: () => {}, pause: () => {}, open: () => { opened = true; },
+      request: async (url, options) => {
+        if (url.includes('/auth/v1/')) return Response.json({ access_token: 'test' });
+        const body = JSON.parse(options.body);
+        if (body.action === 'status') return Response.json(opened
+          ? { latest: { id: 'test', state: 'ready' } }
+          : { mode, configured: true, enabled: true, items: [] });
+        assert.deepEqual(body, { action: 'connect', product: 'investments', confirm: 'sandbox' });
+        return Response.json({ id: 'test', url: 'test' });
+      },
+    });
+    assert.equal(connected, mode === 'sandbox');
+    assert.equal(opened, connected);
+  }
+});
+
+test('live investment linking waits for the server and requires a matching broker confirmation', async () => {
+  for (const bank of ['fidelity', 'schwab']) {
+    let waited = false, opened = false;
+    const ok = await link({
+      config: { url: 'https://project.supabase.co', key: 'sb_publishable_example' },
+      action: 'connect', bank, show: () => {}, pause: () => {},
+      ask: label => {
+        if (label === 'Owner email') return 'owner@example.test';
+        if (label.startsWith('Press Enter')) { waited = true; return ''; }
+        assert.equal(waited, true);
+        const phrase = 'CONNECT ' + bank.toUpperCase();
+        assert.ok(label.includes(phrase));
+        return phrase;
+      },
+      open: () => { opened = true; },
+      request: async (url, options) => {
+        if (url.includes('/otp?')) {
+          const callback = new URL(url).searchParams.get('redirect_to');
+          await fetch(callback + '?code=mock-authorization-code');
+          return Response.json({});
+        }
+        if (url.endsWith('/token?grant_type=pkce')) return Response.json({ access_token: 'mock-jwt' });
+        if (url.endsWith('/logout?scope=local')) return new Response(null, { status: 204 });
+        const body = JSON.parse(options.body);
+        if (body.action === 'status') return Response.json(opened
+          ? { latest: { id: 'new', state: 'ready' } }
+          : { mode: 'production', configured: true, items: [{ name: 'Chase' }], enabled: false,
+            investmentBanks: [bank], investmentLinking: waited, latest: { id: 'old', state: 'ready' } });
+        assert.deepEqual(body, { action: 'connect', product: 'investments', confirm: 'production', bank });
+        return Response.json({ id: 'new', url: 'mock-url' });
+      },
+    });
+    assert.equal(ok, true);
+    assert.equal(opened, true);
+  }
+});

@@ -290,3 +290,126 @@ Deno.test("Reject ambiguous results and wait for matching completion", () =>
       "updated",
     );
   }));
+
+Deno.test("Sandbox investments cannot create an unspecified live connection or change products", () =>
+  setup(async () => {
+    const paths: string[] = [];
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/user")) {
+        return Response.json({ id: user, role: "authenticated" });
+      }
+      paths.push(path);
+      if (path.endsWith("/reserve_investment_link")) {
+        return Response.json({ id });
+      }
+      if (path.endsWith("/create")) {
+        const body = JSON.parse(String((init as RequestInit)?.body));
+        deepStrictEqual(body.products, ["investments"]);
+        equal(body.investments.async_update, true);
+        return Response.json({
+          hosted_link_url: url,
+          link_token: "link-sandbox-example",
+          expiration: "test",
+        });
+      }
+      return Response.json(null);
+    };
+    const connect = {
+      action: "connect",
+      confirm: "sandbox",
+      product: "investments",
+    };
+    equal(
+      (await create(post({ ...connect, action: "reauth", itemId: id }))).status,
+      409,
+    );
+    Deno.env.set("PLAID_ENV", "production");
+    Deno.env.set("PLAID_PRODUCTION_LINKING_ENABLED", "true");
+    equal(
+      (await create(post({ ...connect, confirm: "production" }))).status,
+      409,
+    );
+    equal(paths.length, 0);
+    Deno.env.set("PLAID_ENV", "sandbox");
+    equal((await create(post(connect))).status, 200);
+    deepStrictEqual(paths, [
+      "/rest/v1/rpc/reserve_investment_link",
+      "/link/token/create",
+      "/rest/v1/rpc/publish_hosted_link",
+    ]);
+  }));
+
+Deno.test("Live investments require both the switch and a supported institution", () =>
+  setup(async () => {
+    Deno.env.set("PLAID_ENV", "production");
+    let target = "";
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/user")) {
+        return Response.json({ id: user, role: "authenticated" });
+      }
+      const body = JSON.parse(String((init as RequestInit).body));
+      if (path.endsWith("/hosted_status")) {
+        return Response.json({
+          configured: true,
+          available: false,
+          investment_targets: ["ins_12", "ins_11"],
+          items: [{ bank: "chase" }],
+        });
+      }
+      if (path.endsWith("/reserve_live_investment_link")) {
+        target = body.p_institution;
+        return Response.json({ id });
+      }
+      if (path.endsWith("/create")) {
+        deepStrictEqual(body.products, ["investments"]);
+        return Response.json({
+          hosted_link_url: url,
+          link_token: "link-production-test",
+          expiration: "test",
+        });
+      }
+      if (path.endsWith("/publish_hosted_link")) return Response.json(null);
+      throw Error("Unexpected endpoint");
+    };
+    const connect = (bank: string) =>
+      create(
+        post({
+          action: "connect",
+          product: "investments",
+          confirm: "production",
+          bank,
+        }),
+      );
+    const status = await (await create(post({ action: "status" }))).json();
+    deepStrictEqual(status.investmentBanks, ["fidelity", "schwab"]);
+    equal(status.investmentLinking, false);
+    equal((await connect("fidelity")).status, 409);
+    Deno.env.set("PLAID_PRODUCTION_LINKING_ENABLED", "true");
+    equal((await connect("other")).status, 409);
+    equal((await connect("fidelity")).status, 409);
+    const now = Math.floor(Date.now() / 1000);
+    const windowFor = (id: string, seconds: number) =>
+      Deno.env.set(
+        "PLAID_PRODUCTION_LINKING_ENABLED",
+        id + ":" + (now + seconds),
+      );
+    windowFor("ins_12", -1);
+    equal((await connect("fidelity")).status, 409);
+    windowFor("ins_12", 3600);
+    equal((await connect("fidelity")).status, 409);
+    windowFor("ins_12", 600);
+    equal((await connect("schwab")).status, 409);
+    equal(
+      (await (await create(post({ action: "status" }))).json())
+        .investmentLinking,
+      true,
+    );
+    equal(target, "");
+    equal((await connect("fidelity")).status, 200);
+    equal(target, "ins_12");
+    windowFor("ins_11", 600);
+    equal((await connect("schwab")).status, 200);
+    equal(target, "ins_11");
+  }));

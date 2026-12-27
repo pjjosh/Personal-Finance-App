@@ -1,10 +1,55 @@
 # Personal Finance App
 
-**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. The main Transactions feed, sample accounts, net worth, recent and upcoming sample activity remain separate. Connected balances are snapshots taken at discovery. See [Iteration 7 setup](#iteration-7-setup) before installing this build.
+**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. The main Transactions feed, sample accounts, net worth, recent and upcoming sample activity remain separate. Chase balances reflect discovery. **Accounts** supports connected retirement and brokerage details. See [Iteration 8 setup](#iteration-8-setup).
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 8 setup
+
+The hosted project has both investment migrations and the four updated Edge Functions. The existing Chase Item continues syncing. **New Production linking stays disabled by default.** The owner must authorize each actual connection separately. Never create live Items for tests.
+
+### Connect Fidelity or Charles Schwab
+
+1. Use Node 24 in the repository root. Choose **one** command for the intended institution. For Fidelity retirement accounts use `node scripts/link.mjs connect --hosted --fidelity`. For Charles Schwab brokerage use `node scripts/link.mjs connect --hosted --schwab`.
+2. Enter your hosted owner email. Open the newest Supabase sign-in email on this Mac within five minutes. The terminal waits up to ten minutes for the server switch. Keep it open. If the target is unavailable or reserved, check the connection state before retrying.
+3. Only during an explicitly approved connection window, the operator sets `PLAID_PRODUCTION_LINKING_ENABLED` on the hosted project to the intended institution ID and a UTC Unix expiry in seconds, separated by a colon. Use `ins_12` for Fidelity or `ins_11` for Charles Schwab. Both session creation and exchange require a matching window with at most 15 minutes remaining. The old `true` value only covers the first Chase connection. Press Enter after the operator confirms readiness. Check the institution and type `CONNECT FIDELITY` or `CONNECT SCHWAB` when prompted. Select the matching institution in the browser. Do not choose similarly named banks or the separate Schwab Retirement Plan Center. Complete authentication directly with the institution and choose all intended investment accounts for that login together.
+4. Keep Terminal open. The operator restores the switch to `false` as soon as the encrypted Item is saved, or immediately if the attempt stops or becomes uncertain. The utility cannot change the switch. Do not start another session while an exchange is unresolved. Do not share browser URLs, passwords or login codes.
+5. On the updated iPhone open **Accounts → Connected accounts**. Allow several minutes for the first holdings and activity imports. Confirm the expected accounts before adding another institution. Use `node scripts/link.mjs reauth --hosted` for repairs, select the existing connection and confirm its displayed name. Repairs need no new linking window.
+
+### Local investment test
+
+1. Use Node 24, your [local Supabase owner](#run-supabase-locally) and the [Sandbox environment settings](#connect-a-plaid-sandbox-institution). Preserve the existing encryption key. Apply the migration to the running local stack and restart it to load the new worker configuration. Default stop preserves the local database.
+
+   ```sh
+   npx --yes supabase@3.5.0 migration up --local
+   npx --yes supabase@3.5.0 stop
+   npx --yes supabase@3.5.0 start
+   node scripts/link.mjs connect --investments
+   ```
+
+2. Sign in with the local owner email and Mailpit code. Use **only Sandbox credentials** in the browser. Select a previously unlinked institution supporting Investments. Try a simulated Fidelity retirement account or Charles Schwab brokerage account where available. A [custom Sandbox user](https://plaid.com/docs/investments/#testing-investments) with a 401(k) and brokerage account also works. The existing duplicate-institution protection still applies. Reauthentication preserves the original product.
+3. Run the [local iPhone build](#run-the-iphone-app-locally) against the same stack. After discovery, allow a few minutes for the two imports. Open **Accounts → Sandbox connections** and tap the retirement or investment account above the sample section. Check market values, fractional units, optional cost basis and older activity. **Reload account** reads Supabase. Holdings and activity show separate sync times.
+4. For automatic updates, configure the [Sandbox webhook](#receive-sandbox-webhooks). Initial import and a single delayed history check also work without a tunnel. A local administrator can retry a specific Item with `select private.queue_sandbox_sync('ITEM_UUID'::uuid);` using the internal UUID below. Renew expired access with `node scripts/link.mjs reauth` and select the existing connection.
+
+```sql
+select q.item_id, q.stream, q.last_success, q.requested, q.last_error, q.failures
+from private.investment_queue q join private.plaid_items i on i.id=q.item_id
+where i.environment='sandbox';
+
+select stream, status, pages, added, modified, removed, error_code, finished_at
+from private.sync_runs where stream in ('holdings','activity')
+order by started_at desc limit 10;
+```
+
+If account mapping fails, check discovery and renew the original Item. A failed import retains the previous data. A complete holdings response can remove sold positions. Investment activity has its own history and is excluded from monthly budgets.
+
+### Hosted deployment boundary
+
+For a **separate hosted Sandbox** project current through Iteration 7, review and apply `20261226000400_investments.sql` and `20261226000500_investment_connections.sql` through the normal Supabase migration process. Deploy `sync-investments`, `sync-transactions` (also handles Hosted Link discovery), `plaid-webhook` and `create-link-token` with the checked-in settings. The investment worker derives its destination from the existing transaction worker configuration. Use `node scripts/link.mjs connect --investments --hosted` only with that Sandbox project.
+
+The Production database allows one claim and one Item per owner for each approved institution. The server checks Fidelity and Charles Schwab against the intended institution before exchange and during discovery. Institution registration does not guarantee coverage of each particular account. See [Plaid Investments coverage](https://plaid.com/docs/investments/#investments-institution-coverage).
 
 ## Iteration 7 setup
 

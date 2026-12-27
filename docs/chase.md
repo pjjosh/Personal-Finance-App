@@ -31,7 +31,7 @@ If mail is missing, check spam and Supabase Auth logs for delivery errors or rat
 
 ## Before setting up a new project
 
-Keep development in Sandbox. [Plaid Trial](https://plaid.com/docs/account/billing/) includes Transactions and caps Production at **10 Items over the life of the Trial**. Removal does not restore capacity. Hosted Link supports Transactions and [update mode](https://plaid.com/docs/link/update-mode/). Review the actual plan, remaining allowance, OAuth eligibility, app registration and Chase access in the Plaid Dashboard. A simulated Chase login only proves the generic Sandbox OAuth flow. Fidelity and Schwab ingestion are outside this release.
+Keep development in Sandbox. [Plaid Trial](https://plaid.com/docs/account/billing/) includes Transactions and caps Production at **10 Items over the life of the Trial**. Removal does not restore capacity. Hosted Link supports Transactions and [update mode](https://plaid.com/docs/link/update-mode/). Review the actual plan, remaining allowance, OAuth eligibility, app registration and Chase access in the Plaid Dashboard. A simulated Chase login only proves the generic Sandbox OAuth flow. See [Iteration 8](../README.md#iteration-8-setup) for Sandbox investment accounts. For live Fidelity and Schwab connections, follow the [owner connection procedure](../README.md#connect-fidelity-or-charles-schwab).
 
 Use one dedicated Supabase project on the free tier. Local development needs no hosted resources. The [free tier](https://supabase.com/pricing) has usage limits and can pause inactive projects. Hosted synchronization runs independently of either device while that project and the Plaid connection are active. There is no uptime guarantee.
 
@@ -60,16 +60,17 @@ npx --yes supabase@3.5.0 db push --remote
 | PLAID_ITEM_ENCRYPTION_KEY | Project-specific base64 key |
 | PLAID_WEBHOOK_URL | https://PROJECT_REF.supabase.co/functions/v1/plaid-webhook |
 
-4. Deploy all four functions, including the replacement for the old exchange endpoint. Keep the checked-in verification settings. Only Plaid-signed requests and time-limited database dispatches can reach their respective handlers.
+4. Deploy the linking and ingestion functions, including the replacement for the old exchange endpoint. Keep the checked-in verification settings. Only Plaid-signed requests and time-limited database dispatches can reach their respective handlers.
 
 ```sh
 npx --yes supabase@3.5.0 functions deploy exchange-public-token
 npx --yes supabase@3.5.0 functions deploy sync-transactions
+npx --yes supabase@3.5.0 functions deploy sync-investments
 npx --yes supabase@3.5.0 functions deploy plaid-webhook
 npx --yes supabase@3.5.0 functions deploy create-link-token
 ```
 
-5. In the hosted SQL editor, set the worker URL to the same project's address. This is a configuration row. Both jobs must be active. No service key belongs in Cron.
+5. In the hosted SQL editor, set the worker URL to the same project's address. This is a configuration row. All three jobs must be active. No service key belongs in Cron.
 
 ```sql
 update private.transaction_worker
@@ -77,7 +78,7 @@ set worker_url='https://PROJECT_REF.supabase.co/functions/v1/sync-transactions'
 where singleton and environment='sandbox';
 
 select jobname,active,schedule from cron.job
-where jobname in ('transaction-worker','hosted-link-worker');
+where jobname in ('transaction-worker','hosted-link-worker','investment-worker');
 ```
 
 6. Configure [the Release environment](../README.md#install-the-independent-iphone-release). For a new connection, run `node scripts/link.mjs connect --hosted` directly. It checks status after sign-in. A separate `status --hosted` command uses another email. Use only [Sandbox credentials](../README.md#connect-a-plaid-sandbox-institution). Run `node scripts/link.mjs reauth --hosted` and verify that the Item count stays unchanged. With the Mac offline, check Accounts on cellular. Confirm server-side sync in Studio. The two devices can have independent sessions.
@@ -96,7 +97,7 @@ The current deployment has completed both stages. For a new deployment, finish S
 
 1. After activation approval, run `node scripts/link.mjs connect --hosted` with new linking still disabled. Sign in on the Mac. For the first Production connection the utility waits up to ten minutes for you to press Enter.
 2. Temporarily set `PLAID_PRODUCTION_LINKING_ENABLED=true` in hosted Edge Function secrets. Press Enter to recheck using the same session. Verify `Plaid production`, type `CONNECT CHASE` and select **Chase only**. Authorize all intended accounts under that login together.
-3. Keep the switch on through token exchange. The server checks Chase (`ins_56`) before exchange and again during discovery. The database allows one live claim and Item per owner.
+3. Keep the switch on through token exchange. The server checks Chase (`ins_56`) before exchange and again during discovery. The database allows one live Chase claim and Item per owner.
 4. **Set the switch back to `false` and verify it** as soon as the encrypted Item is saved. Discovery and synchronization can continue with linking disabled. If the attempt fails, expires or becomes uncertain, disable linking and inspect the session before taking further action. The CLI does not reset this switch automatically. The Hosted Link URL expiry is separate from the switch.
 5. Verify the initial sync succeeded, the webhook is registered and the owner can see the expected connected accounts and activity on the iPhone.
 

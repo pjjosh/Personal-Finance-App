@@ -2,6 +2,7 @@ import { Text } from 'react-native';
 
 import { getConnectedAccounts, formatBalance } from '../../repositories/connected-accounts';
 import { useConnectedData } from '../connect/use-connected-data';
+import { accountGroup, healthLabel } from '../investments/model';
 import { accounts, type AccountGroup } from '../fixtures/data';
 import { money, netWorth } from '../fixtures/model';
 import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from './ui';
@@ -14,7 +15,7 @@ export function AccountsScreen() {
 
   return (
     <Screen title="Accounts">
-      <Section title={live ? 'Chase connection' : state ? 'Sandbox connections' : 'Connections'}>
+      <Section title={live ? 'Connected accounts' : state ? 'Sandbox connections' : 'Connections'}>
         <Card>
           {state && (state.enabled || state.busy || state.linked) && (
             <LinkText href="/connect">{state.busy ? 'Check connection status'
@@ -30,14 +31,26 @@ export function AccountsScreen() {
             </>
           )}
           {!connectedAccounts && !failed && <Text style={styles.muted}>Loading connected accounts…</Text>}
-          {connectedAccounts?.length === 0 && !failed && <Text style={styles.muted}>{live ? 'No visible Chase accounts.' : 'No Sandbox accounts connected.'}</Text>}
-          {connectedAccounts?.map((account) => (
-            <Row key={account.id} title={account.name} subtitle={[account.institution, account.asOf
-              ? 'Balance as of ' + new Date(account.asOf).toLocaleString() : 'Balance at connection'].filter(Boolean).join(' · ')}
-              value={formatBalance(account.balanceMinor, account.currency)} />
-          ))}
-          {Boolean(connectedAccounts?.length) && <LinkText href="/connected-activity">View connected activity</LinkText>}
+          {connectedAccounts?.length === 0 && !failed && <Text style={styles.muted}>{live ? 'No visible accounts.' : 'No Sandbox accounts connected.'}</Text>}
+          {connectedAccounts?.some(a => !a.investment) && <LinkText href="/connected-activity">View connected activity</LinkText>}
         </Card>
+        {groups.map(group => {
+          const matching = connectedAccounts?.filter(account => accountGroup(account) === group);
+          if (!matching?.length) return null;
+          return <Card key={group}>
+            <Text style={styles.rowTitle}>{group}</Text>
+            {matching.map(account => {
+              const status = account.investment;
+              const freshness = account.asOf ? 'Balance as of ' + new Date(account.asOf).toLocaleString()
+                : status?.holdings_at ? 'Synced ' + new Date(status.holdings_at).toLocaleString() : 'Balance at connection';
+              return <Row key={account.id} title={account.name}
+                subtitle={[account.institution, freshness].filter(Boolean).join(' · ')}
+                badge={status && status.health !== 'healthy' ? healthLabel[status.health] : undefined}
+                value={formatBalance(account.balanceMinor, account.currency)}
+                href={status ? { pathname: '/connected-account/[id]', params: { id: account.id } } : undefined} />;
+            })}
+          </Card>;
+        })}
       </Section>
       <Text style={styles.muted}>Sample accounts below are fictional and exclude connected balances.</Text>
       <Card hero>

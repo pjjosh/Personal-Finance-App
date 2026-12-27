@@ -7,6 +7,7 @@ import { getLinkState } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
 import { type BudgetMonth, getBudgetMonth, getBudgetActivity, changeBudget } from '../src/repositories/budgets';
 import { getConnectedAccounts } from '../src/repositories/connected-accounts';
+import { getInvestmentAccount } from '../src/repositories/investments';
 import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src/repositories/ledger';
 
 jest.mock('../src/repositories/budgets', () => ({
@@ -36,6 +37,10 @@ jest.mock('../src/features/connect/link-service', () => ({
 jest.mock('../src/repositories/connected-accounts', () => ({
   ...jest.requireActual('../src/repositories/connected-accounts'),
   getConnectedAccounts: jest.fn(),
+}));
+jest.mock('../src/repositories/investments', () => ({
+  ...jest.requireActual('../src/repositories/investments'),
+  getInvestmentAccount: jest.fn(),
 }));
 
 jest.mock('../src/lib/supabase', () => ({
@@ -87,8 +92,8 @@ test('protects the Sandbox connect route when signed out', async () => {
 
 test('shows Mac instructions and reloads discovered accounts on return', async () => {
   jest.mocked(getConnectedAccounts).mockResolvedValueOnce([]).mockResolvedValue([
-    { id: 'checking', name: 'Sandbox Checking', institution: 'First Platypus Bank', balanceMinor: '1234', currency: 'USD', asOf: null },
-    { id: 'card', name: 'Sandbox Credit Card', institution: 'First Platypus Bank', balanceMinor: '-4567', currency: 'USD', asOf: null },
+    { id: 'checking', type: 'depository', subtype: 'checking', name: 'Sandbox Checking', institution: 'First Platypus Bank', balanceMinor: '1234', currency: 'USD', asOf: null },
+    { id: 'card', type: 'credit', subtype: null, name: 'Sandbox Credit Card', institution: 'First Platypus Bank', balanceMinor: '-4567', currency: 'USD', asOf: null },
   ]);
 
   await renderRouter('./app', { initialUrl: '/accounts' });
@@ -280,7 +285,7 @@ test('stores the same transfer link decision on both sample entries', async () =
 test('shows Chase snapshots and connected activity independently of sample transactions', async () => {
   jest.mocked(getLinkState).mockResolvedValue({ mode: 'production', enabled: false, linked: true, busy: false, review: false, needsAttention: false });
   jest.mocked(getConnectedAccounts).mockResolvedValue([{
-    id: 'real', name: 'Connected card', institution: 'Chase', asOf: '2026-12-19T12:00:00Z',
+    id: 'real', type: 'credit', subtype: null, name: 'Connected card', institution: 'Chase', asOf: '2026-12-19T12:00:00Z',
     balanceMinor: '-5678', currency: 'USD',
   }]);
   jest.mocked(getActivity).mockResolvedValue([connected]);
@@ -479,4 +484,66 @@ test('pages connected category activity with the selected month and currency', a
   await userEvent.setup().press(screen.getByText('Older transactions'));
   expect(await screen.findByText('Cafe 25')).toBeVisible();
   expect(getBudgetActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), '2026-12-01', '2027-01-01', 'USD', 'dining', 1);
+});
+
+test('connected retirement holdings stay separate from fixtures and page investment activity', async () => {
+  const status = { account_id: 'live-fund', health: 'needs_attention' as const,
+    holdings_at: '2026-12-21T12:00:00Z', activity_at: '2026-12-21T12:00:00Z' };
+  const account = { id: status.account_id, type: 'investment', subtype: '401k', name: 'Connected 401k',
+    institution: 'Fidelity', currency: 'USD', balanceMinor: '12345', asOf: null, investment: status };
+  const securities = { name: 'Index portfolio', ticker_symbol: null, is_cash_equivalent: false };
+  const holdings = [{ id: 'p', quantity: '0.123456789012345678', currency_code: 'USD', institution_value_minor: '12345',
+    cost_basis_minor: null, price_as_of: null, securities }];
+  const activity = Array.from({ length: 26 }, (_, i) => ({ id: String(i), transaction_date: '2026-12-15',
+    quantity: '0.002', price: '500.005', fees_minor: '1',
+    description: 'Trade ' + i, activity_type: 'buy', amount_minor: '-100', currency_code: 'USD', securities }));
+  jest.mocked(getConnectedAccounts).mockResolvedValue([account]);
+  jest.mocked(getInvestmentAccount).mockResolvedValueOnce({ account, status, holdings, activity })
+    .mockResolvedValue({ account, status, holdings, activity: activity.slice(25) });
+  await renderRouter('./app', { initialUrl: '/accounts' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const user = userEvent.setup();
+  await user.press(await screen.findByText('Connected 401k'));
+  expect(await screen.findByText('0.123456789012345678 units')).toBeVisible();
+  expect(screen.getByText('Fidelity · Retirement')).toBeVisible();
+  expect(screen.getByText('View renewal instructions')).toBeVisible();
+  expect(screen.queryByText(/Cost basis/)).toBeNull();
+  expect(screen.queryByText('Balance history')).toBeNull();
+  expect(screen.getByText(/Trade 0 · 0.002 units · Unit price 500.005 USD · Fees \$0.01/)).toBeVisible();
+  expect(screen.queryByText(/Trade 25/)).toBeNull();
+  await user.press(screen.getByText('Older activity'));
+  expect(await screen.findByText(/Trade 25/)).toBeVisible();
+  expect(getInvestmentAccount).toHaveBeenLastCalledWith('sandbox', expect.anything(), account.id, 1);
+});
+
+test('signed out users cannot open connected investment data', async () => {
+  await renderRouter('./app', { initialUrl: '/connected-account/unknown' });
+  await act(() => emitAuth('INITIAL_SESSION', null));
+  expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
+  expect(getInvestmentAccount).not.toHaveBeenCalled();
+});
+
+test('brokerage detail retains cash and cost basis while a retry fails', async () => {
+  const status = { account_id: 'brokerage', health: 'stale' as const,
+    holdings_at: '2026-12-01T12:00:00Z', activity_at: null };
+  const account = { id: status.account_id, type: 'investment', subtype: 'brokerage', name: 'Individual account',
+    institution: 'Charles Schwab', currency: 'USD', balanceMinor: '9007199254740993', asOf: null, investment: status };
+  const holdings = [
+    { id: 'cash', quantity: '45', currency_code: 'USD', institution_value_minor: '4500', cost_basis_minor: null,
+      price_as_of: null, securities: { name: null, ticker_symbol: null, is_cash_equivalent: true } },
+    { id: 'fund', quantity: '12.75', currency_code: 'USD', institution_value_minor: '70000', cost_basis_minor: '41900',
+      price_as_of: null, securities: { name: 'Fund', ticker_symbol: 'FND', is_cash_equivalent: false } },
+  ];
+  jest.mocked(getInvestmentAccount).mockResolvedValueOnce({ account, status, holdings, activity: [] })
+    .mockRejectedValueOnce(new Error('unavailable'));
+  await renderRouter('./app', { initialUrl: '/connected-account/brokerage' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Charles Schwab · Investments')).toBeVisible();
+  expect(screen.getByText('Holdings may be stale')).toBeVisible();
+  expect(screen.getByText('$90,071,992,547,409.93')).toBeVisible();
+  expect(screen.getByText('Cash')).toBeVisible();
+  expect(screen.queryByText('45 units')).toBeNull();
+  await userEvent.setup().press(screen.getByText('Reload account'));
+  expect(await screen.findByText('Could not refresh this account.')).toBeVisible();
+  expect(screen.getByText('FND · 12.75 units · Cost basis $419.00')).toBeVisible();
 });
