@@ -18,6 +18,11 @@ import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src
 
 jest.mock('@react-native-community/netinfo', () => require('@react-native-community/netinfo/jest/netinfo-mock'));
 jest.mock('expo-sqlite', () => ({}));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(async () => null) }));
+jest.mock('expo-local-authentication', () => ({ authenticateAsync: jest.fn() }));
+jest.mock('expo-screen-capture', () => ({
+  enableAppSwitcherProtectionAsync: async () => {}, disableAppSwitcherProtectionAsync: async () => {},
+}));
 jest.mock('../src/repositories/sync', () => ({ getDiagnostics: jest.fn(async () => []) }));
 
 jest.mock('../src/repositories/recurring', () => ({

@@ -8,7 +8,10 @@
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      ["expo-local-authentication", {
+        "faceIDPermission": "Unlock Personal Finance on this iPhone."
+      }]
     ],
     "ios": {
       "bundleIdentifier": "com.pranav-j4.personal-finance"

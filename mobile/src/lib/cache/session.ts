@@ -19,7 +19,7 @@ const affected: Record<string, Dataset[]> = {
 
 export class FinanceSession {
   readonly client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 60_000 } } });
-  readonly disk: DiskCache;
+  disk: DiskCache;
   private mode?: ConnectionMode;
   private closed = false;
   private revisions = new Map<Dataset, number>();
@@ -44,11 +44,12 @@ export class FinanceSession {
   }
 
   async cached<T>(key: Key) {
-    if (key[0] === 'link') return;
-    const mode = this.mode ?? (await this.disk.read<ConnectionMode>(null, ['link']))?.data;
+    const disk = this.disk;
+    if (this.closed || key[0] === 'link') return;
+    const mode = this.mode ?? (await disk.read<ConnectionMode>(null, ['link']))?.data;
     if (mode !== 'production' && mode !== 'sandbox') return;
-    const snapshot = await restore(this.disk, mode, key);
-    if (!snapshot || this.closed || (this.mode && this.mode !== mode)) return;
+    const snapshot = await restore(disk, mode, key);
+    if (!snapshot || this.closed || disk !== this.disk || (this.mode && this.mode !== mode)) return;
     // Cached mode is a display scope only. Never restore permissions to link or edit.
     const state: LinkState = { mode, enabled: false, linked: false, busy: false, needsAttention: false, review: false };
     return { state, data: snapshot.data as T, fetchedAt: snapshot.fetchedAt };
@@ -59,8 +60,9 @@ export class FinanceSession {
     return this.client.fetchQuery({
       queryKey: ['status'], staleTime: force ? 0 : 1000,
       queryFn: async ({ signal }) => {
+        const disk = this.disk;
         const state = await getLinkState(signal);
-        if (this.closed || signal.aborted) throw new Error('Session changed');
+        if (this.closed || signal.aborted || disk !== this.disk) throw new Error('Session changed');
         if (this.mode !== state.mode) {
           this.client.removeQueries({ queryKey: ['data'] });
           const switched = this.mode !== undefined;
@@ -78,8 +80,9 @@ export class FinanceSession {
     return this.client.fetchQuery({
       queryKey: ['data', mode, ...key], staleTime,
       queryFn: async ({ signal }): Promise<Snapshot<T>> => {
+        const disk = this.disk;
         const data = await read(mode, signal);
-        if (this.closed || signal.aborted || this.mode !== mode) throw new Error('Session changed');
+        if (this.closed || signal.aborted || this.mode !== mode || disk !== this.disk) throw new Error('Session changed');
         const value = { data, fetchedAt: Date.now() };
         // Ledger pages and details share one atomic recent snapshot. Never
         // persist per-page copies that could resurrect a superseded entry.
@@ -126,9 +129,20 @@ export class FinanceSession {
     void this.warm().catch(() => undefined);
   }
 
+  async clearCache() {
+    if (this.closed) throw new Error('Session changed');
+    this.client.clear();
+    this.mode = undefined;
+    const cleared = this.disk.destroy();
+    this.disk = new DiskCache(this.owner);
+    this.invalidate(['link']);
+    await cleared;
+  }
+
   close() {
     this.closed = true;
     this.client.clear();
-    void this.disk.destroy();
+    this.invalidate(['link']);
+    return this.disk.destroy();
   }
 }

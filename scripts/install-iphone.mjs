@@ -32,6 +32,8 @@ function install() {
   run('pod', ['install', '--project-directory=ios']);
   run('xcodebuild', args);
   const app = join(derived, 'Build/Products/Release-iphoneos/PersonalFinance.app');
+  const faceID = execFileSync('plutil', ['-extract', 'NSFaceIDUsageDescription', 'raw', '-o', '-', join(app, 'Info.plist')]);
+  if (!faceID.toString().trim()) throw Error('Missing Face ID permission description');
   const bundle = readFileSync(join(app, 'main.jsbundle'));
   if (!bundle.includes(config.url) || !bundle.includes(config.key)) {
     throw Error('Missing hosted settings in the embedded Release bundle');

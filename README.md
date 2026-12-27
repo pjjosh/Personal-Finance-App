@@ -1,10 +1,52 @@
 # Personal Finance App
 
-**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. **Home → Upcoming** shows estimates for confirmed schedules. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 11 setup](#iteration-11-setup).
+**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. **Home → Upcoming** shows estimates for confirmed schedules. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 12 setup](#iteration-12-setup).
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 12 setup
+
+Settings now includes **Face ID**, **Export data**, **Clear local cache** and **Delete financial data**. Read the [security review](docs/security.md) and [recovery guide](docs/recovery.md) before rollout.
+
+### Hosted upgrade from Iteration 11
+
+1. Confirm the intended hosted project, the last usable backup and access to the original Item encryption key. Keep the current owner and worker environment. Leave `PLAID_PRODUCTION_LINKING_ENABLED=false`. There are no new secrets or Plaid products.
+2. From the repository root with Node 24, preview the migration.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote --dry-run
+   ```
+
+   Expect only `20261227000800_data_controls.sql`. If more migrations appear, review the [Iteration 11 upgrade](#iteration-11-setup) and earlier prerequisites first. The migration adds service-only actions, a cleanup job and guards around existing edit and linking operations.
+3. After reviewing the preview and approving the hosted change, apply the migration and deploy the authenticated function with JWT verification enabled.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote
+   npx --yes supabase@3.5.0 functions deploy data-actions
+   ```
+
+4. Connect and unlock the paired iPhone. Use the existing signing team and [Release configuration](#install-the-independent-iphone-release). Install in place to include the new native modules.
+
+   ```sh
+   npm ci --prefix mobile
+   node scripts/install-iphone.mjs
+   ```
+
+5. Check **Settings → Sync status** and the existing Chase data. Enable Face ID, verify the app switcher hides the financial view, cancel and retry unlock, then force-quit and open offline. Confirm the device passcode fallback. Use a trusted private destination for any exports. Never test permanent deletion on the hosted account.
+
+### Data controls
+
+- The optional lock applies to this device. Unlock with Face ID, Touch ID or the device passcode. Supabase still authorizes every request.
+- CSV covers visible connected transactions across all dates, including pending activity. Positive amounts are incoming. Negative amounts are outgoing. Amounts are in minor units. Import the amount column as text for exact large values. Spreadsheet-sensitive text gets a leading apostrophe.
+- JSON version 1 contains environment, export timestamp, count and a records array. Each record contains a dataset name and application fields. Money and exact quantities are strings. The archive includes hidden accounts, removed and superseded entries and owner decisions. Keep these states distinct when analyzing history. The file excludes private provider and authentication data. It cannot restore a connection.
+- Cache clearing works offline, covers both modes for this owner on this device and preserves sign-in. Opening connected views online rebuilds copies.
+- **Permanent deletion revokes access to every connected Item in the displayed environment and erases its financial data.** Review requires an email sign-in within ten minutes. Review alone makes no financial changes. Confirm only after checking the scope and saving any desired export. Sign-in, profile, shared categories and the other environment remain. See [interrupted deletion](docs/recovery.md#interrupted-deletion) for recovery and retention limits.
+
+### Local validation
+
+Use a disposable local stack and [run the checks](#run-the-checks). Use Sandbox only for an end-to-end disconnection exercise. Sign in again, review the Sandbox institutions and confirm only if all of them are disposable. Verify an empty connected view after signing back in. Never create a Production Item for testing.
 
 ## Iteration 11 setup
 

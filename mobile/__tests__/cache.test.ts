@@ -167,3 +167,23 @@ test('monthly cache key follows profile-local rollover and never relabels an old
   expect(await session.cached(['budget', null])).toMatchObject(sample);
   session.close();
 });
+
+test('clearing copies cancels stale work, erases all modes and allows online rebuild', async () => {
+  const session = new FinanceSession('clear');
+  await session.status();
+  await session.disk.write('production', ['accounts'], sample);
+  await session.disk.write('sandbox', ['recent'], sample);
+  let resolve!: (data: string[]) => void;
+  const late = session.fetch('sandbox', ['accounts'], () => new Promise<string[]>(done => { resolve = done; }));
+  const rejection = expect(late).rejects.toBeDefined();
+  await session.clearCache();
+  await session.status();
+  resolve(['obsolete']);
+  await rejection;
+  expect(await session.disk.read('production', ['accounts'])).toBeUndefined();
+  expect(await session.disk.read('sandbox', ['recent'])).toBeUndefined();
+  expect(await session.cached(['accounts'])).toBeUndefined();
+  await session.fetch('sandbox', ['accounts'], async () => ['new']);
+  expect(await session.cached(['accounts'])).toMatchObject({ data: ['new'] });
+  await session.close();
+});

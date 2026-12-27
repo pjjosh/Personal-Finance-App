@@ -1630,15 +1630,12 @@ Offline cache and reliability. See [setup and rollout](../README.md#iteration-11
 
 ## Iteration 12
 
-Production hardening.
+Production hardening. See [setup and rollout](../README.md#iteration-12-setup).
 
-Build:
-
-* Face ID
-* export
-* delete data
-* security audit
-* recovery procedures
+* The optional device lock gates authenticated routes before cached reads and relocks on background. iOS provides biometric authentication, passcode fallback and app switcher blur. Server authorization still uses Supabase Auth and RLS.
+* The authenticated `data-actions` Edge Function binds requests to the signed-in owner and runtime environment. A single Postgres statement stages a consistent CSV or JSON dataset in the private schema. The app reads up to 200 rows per page, writes a temporary file and shares it through the OS. The server expires abandoned snapshots after 15 minutes.
+* Clearing offline copies discards the device cache and key. Permanent deletion requires a recent Auth session, an Item-bound preview and explicit confirmation. The server pauses work and checkpoints each Plaid removal before one scoped database purge. Auth, profile, shared categories and the other environment survive. Uncertain removals stop for review.
+* The [security review](security.md) and [recovery procedures](recovery.md) cover access boundaries, residual risks, recovery exercises and operational checks.
 
 ---
 

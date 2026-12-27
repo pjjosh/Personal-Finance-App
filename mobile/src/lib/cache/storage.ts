@@ -120,8 +120,11 @@ export class DiskCache {
     return serial(async () => {
       const owner = await hash(this.scope);
       this.material = undefined;
-      await SecureStore.deleteItemAsync('read-cache.' + owner, keyOptions).catch(() => undefined);
-      await (await open()).runAsync('delete from snapshots where owner=?', owner);
-    }).catch(() => undefined);
+      try {
+        await SecureStore.deleteItemAsync('read-cache.' + owner, keyOptions);
+      } finally {
+        await (await open()).runAsync('delete from snapshots where owner=?', owner);
+      }
+    });
   }
 }

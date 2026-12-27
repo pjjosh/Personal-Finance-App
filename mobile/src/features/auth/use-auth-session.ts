@@ -17,7 +17,7 @@ export function useAuthSession() {
     const { data: { subscription } } = auth.onAuthStateChange((_event, nextSession) => {
       const owner = nextSession?.user.id;
       if (store?.owner !== owner) {
-        store?.close();
+        void store?.close().catch(() => undefined);
         store = owner ? new FinanceSession(owner) : undefined;
       }
       setCurrent({ session: nextSession, store });

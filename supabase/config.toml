@@ -57,3 +57,6 @@ verify_jwt = true
 
 [functions.recurring-actions]
 verify_jwt = true
+
+[functions.data-actions]
+verify_jwt = true

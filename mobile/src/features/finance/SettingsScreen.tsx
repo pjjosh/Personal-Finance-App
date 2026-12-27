@@ -2,11 +2,16 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 
 import { supabase } from '../../lib/supabase';
+import { useDeviceLock } from '../auth/PrivacyGate';
+import { useFinance } from '../connect/FinanceProvider';
 import { useFixtures } from '../fixtures/session';
 import { Action, Card, Row, Screen, Section, styles } from './ui';
 
 export function SettingsScreen() {
   const { email } = useFixtures();
+  const lock = useDeviceLock();
+  const { store } = useFinance();
+  const [cache, setCache] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -33,6 +38,23 @@ export function SettingsScreen() {
           <Row title="Sync status" subtitle="Institution updates and recent issues" href="/sync-status" />
           <Action disabled={signingOut} onPress={signOut} label={signingOut ? 'Signing out…' : 'Sign out'} />
           {failed && <Text accessibilityRole="alert" style={styles.error}>Could not sign out. Try again.</Text>}
+        </Card>
+      </Section>
+      <Section title="Privacy and data">
+        <Card>
+          <Row title="Face ID" value={lock.enabled ? 'On' : 'Off'}
+            subtitle="Unlock on launch and after leaving the app. Your device passcode can also unlock it." />
+          <Action label={lock.enabled ? 'Turn off Face ID' : 'Turn on Face ID'} disabled={lock.busy} onPress={lock.toggle} />
+          {lock.error && <Text accessibilityRole="alert" style={styles.error}>{lock.error}</Text>}
+          <Row title="Export data" subtitle="Transactions CSV or full JSON archive" href="/export" />
+          <Row title="Offline copies" subtitle="Clear this phone’s saved data. Opening a screen online can save it again." />
+          <Action label="Clear local cache" disabled={!store || cache === 'Clearing…'} onPress={() => {
+            setCache('Clearing…');
+            void store?.clearCache().then(() => setCache('Local cache cleared.'))
+              .catch(() => setCache('Could not clear all copies. Try again.'));
+          }} />
+          {cache && <Text accessibilityRole="alert" style={styles.muted}>{cache}</Text>}
+          <Row title="Delete financial data" subtitle="Disconnect institutions and permanently erase connected data" href="/delete-data" />
         </Card>
       </Section>
       <Section title="Sample data">
