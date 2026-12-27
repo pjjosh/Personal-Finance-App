@@ -3,10 +3,12 @@ import { useCallback, useState } from 'react';
 import { Text } from 'react-native';
 
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
-import { activityPageSize, getInvestmentAccount, type Holding, type InvestmentActivity } from '../../repositories/investments';
+import { activityPageSize, getConnectedAccountDetail, type Holding, type InvestmentActivity } from '../../repositories/investments';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from '../finance/ui';
-import { accountGroup, healthLabel } from './model';
+import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from './ui';
+import { accountGroup, healthLabel } from '../investments/model';
+import { BalanceHistory } from '../net-worth/BalanceHistory';
+import { staleBalance } from '../net-worth/model';
 
 function HoldingRow({ position }: { position: Holding }) {
   const { securities: security, quantity, currency_code: currency, cost_basis_minor: basis } = position;
@@ -36,35 +38,43 @@ function ActivityRow({ item }: { item: InvestmentActivity }) {
     value={item.amount_minor !== null && item.currency_code ? formatBalance(item.amount_minor, item.currency_code) : undefined} />;
 }
 
-export function ConnectedInvestmentAccountScreen() {
+export function ConnectedAccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [page, setPage] = useState(0);
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
-    id, page, result: await getInvestmentAccount(mode, signal, id, page),
+    id, page, result: await getConnectedAccountDetail(mode, signal, id, page),
   }), [id, page]);
-  const { data, failed, reload } = useConnectedData(read);
+  const { data, failed, reload, fetchedAt } = useConnectedData(read);
   const current = data?.id === id ? data : undefined;
   const result = current?.result;
   const account = result?.account;
   const status = result?.status;
   const rows = current?.page === page ? result?.activity : undefined;
-  return <Screen title={account?.name ?? 'Investment account'} detail
+  const timestamp = account?.asOf ?? account?.observedAt;
+  return <Screen title={account?.name ?? 'Connected account'} detail
     subtitle={account && [account.institution, accountGroup(account)].filter(Boolean).join(' · ')}>
     {failed && <Card>
       <Text accessibilityRole="alert" style={styles.error}>Could not refresh this account.</Text>
       <Action label="Retry" onPress={reload} />
     </Card>}
-    {result === undefined && !failed && <Text style={styles.muted}>Loading investments…</Text>}
+    {result === undefined && !failed && <Text style={styles.muted}>Loading account…</Text>}
     {result === null && <Card>
       <Text style={styles.muted}>Account unavailable.</Text>
       <LinkText href="/accounts">Open Accounts</LinkText>
     </Card>}
-    {result && account && status && <>
+    {result && account && <>
       <Card hero>
         <Text style={styles.heroLabel}>Current balance</Text>
         <HeroValue>{formatBalance(account.balanceMinor, account.currency)}</HeroValue>
-        {account.asOf && <Text style={styles.heroNote}>Balance as of {new Date(account.asOf).toLocaleString()}</Text>}
+        <Text style={styles.heroNote}>{timestamp
+          ? (account.asOf ? 'Balance as of ' : 'Observed ') + new Date(timestamp).toLocaleString()
+          : 'Balance date unknown'}</Text>
+        {staleBalance(timestamp, fetchedAt) &&
+          <Text style={styles.heroNote}>Balance may be stale.</Text>}
       </Card>
+      <Section title="Balance history"><BalanceHistory accountId={account.id} /></Section>
+    </>}
+    {result && status && <>
       <Card>
         <Text style={styles.rowTitle}>{healthLabel[status.health]}</Text>
         {status.holdings_at && <Text style={styles.muted}>Holdings synced {new Date(status.holdings_at).toLocaleString()}</Text>}

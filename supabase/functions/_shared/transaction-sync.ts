@@ -38,6 +38,7 @@ export async function synchronize(ticket: string) {
       p_next_cursor: batch.cursor,
       p_pages: batch.pages,
       p_changes: batch.changes,
+      p_balances: batch.balances,
       p_registered_webhook: url ?? job.registered_webhook,
     });
   } catch (error) {

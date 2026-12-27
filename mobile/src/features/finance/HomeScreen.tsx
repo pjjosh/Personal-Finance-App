@@ -5,15 +5,17 @@ import { BudgetProgress, MonthlyMetrics } from '../budgeting/Summary';
 import { labelMonth } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
 import { accounts, sampleMonth, upcoming } from '../fixtures/data';
-import { money, netWorth, shortDate } from '../fixtures/model';
+import { money, shortDate } from '../fixtures/model';
+import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { useFixtures } from '../fixtures/session';
-import { Action, Card, HeroValue, LinkText, Row, Screen, Section, styles, TransactionRow } from './ui';
+import { Action, Card, LinkText, Row, Screen, Section, styles, TransactionRow } from './ui';
 
 export function HomeScreen() {
   const { transactions } = useFixtures();
   const { data, failed, reload, state } = useConnectedData(getBudgetMonth);
   return (
-    <Screen title="Home" subtitle={data && labelMonth(data.month) + (state?.mode === 'production' ? ' · Chase' : ' · Sandbox')}>
+    <Screen title="Home" subtitle={data && labelMonth(data.month) + (state?.mode === 'production' ? ' · Connected' : ' · Sandbox')}>
+      <BalanceHistory />
       <Section title="This month" action={<LinkText href="/budget">Open Budget</LinkText>}>
         {failed && <Card>
           <Text accessibilityRole="alert" style={styles.error}>Could not refresh this month. Amounts may be out of date.</Text>
@@ -24,11 +26,6 @@ export function HomeScreen() {
       </Section>
       {data && <Section title="Budget progress"><BudgetProgress report={data} /></Section>}
       <Text style={styles.muted}>Sample data below · {sampleMonth.label} · Excludes connected accounts</Text>
-      <Card hero>
-        <Text style={styles.heroLabel}>Sample net worth</Text>
-        <HeroValue>{money(netWorth)}</HeroValue>
-        <Text style={styles.heroNote}>{accounts.length} sample accounts</Text>
-      </Card>
       <Section title="Sample accounts" action={<LinkText href="/accounts">All accounts</LinkText>}>
         <Card>
           {accounts.map((account) => (

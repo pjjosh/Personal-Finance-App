@@ -24,6 +24,12 @@ const purchase = {
   iso_currency_code: "USD",
   pending: false,
 };
+const card = {
+  name: "Card",
+  account_id: "card",
+  type: "credit",
+  balances: { current: 12.34, iso_currency_code: "USD" },
+};
 const webhookUrl = "https://example.test/functions/v1/plaid-webhook";
 
 async function mocked(
@@ -126,6 +132,30 @@ Deno.test("Transaction normalization preserves pending references and exact curr
   }
 });
 
+Deno.test("Balances distinguish loans, overpayments, missing amounts and unknown currencies", () => {
+  const accounts = [
+    {
+      ...card,
+      type: "loan",
+      balances: { ...card.balances, current: "90071992547409.93" },
+    },
+    {
+      ...card,
+      account_id: "paid",
+      balances: { ...card.balances, current: "-2" },
+    },
+    {
+      ...card,
+      balances: { current: null, available: "100", iso_currency_code: "USD" },
+    },
+    { ...card, balances: { current: "12", iso_currency_code: null } },
+  ];
+  deepStrictEqual(
+    normalizePage({ ...empty, accounts }).balances.map((b) => b.balance),
+    ["-9007199254740993", "200"],
+  );
+});
+
 Deno.test("Worker restarts pagination at saved cursor and commits only the complete batch", async () => {
   let ciphertext = "";
   const cursors: unknown[] = [];
@@ -153,6 +183,7 @@ Deno.test("Worker restarts pagination at saved cursor and commits only the compl
             ...empty,
             has_more: true,
             next_cursor: "discard",
+            accounts: [{ ...card, account_id: "discard" }],
             removed: [{ transaction_id: "discard", account_id: "a" }],
           });
         }
@@ -166,6 +197,11 @@ Deno.test("Worker restarts pagination at saved cursor and commits only the compl
             JSON.stringify({
               ...empty,
               added: [purchase],
+              accounts: [card, {
+                ...card,
+                type: "depository",
+                account_id: "a",
+              }],
               has_more: true,
               next_cursor: "second",
             })
@@ -175,6 +211,7 @@ Deno.test("Worker restarts pagination at saved cursor and commits only the compl
         return Response.json({
           ...empty,
           modified: [{ ...purchase, amount: -8.25 }],
+          accounts: [{ ...card, balances: { ...card.balances, current: 7 } }],
           next_cursor: "last",
         });
       case "/rest/v1/rpc/complete_transaction_sync": {
@@ -182,6 +219,22 @@ Deno.test("Worker restarts pagination at saved cursor and commits only the compl
         equal(body.p_start_cursor, "start");
         equal(body.p_next_cursor, "last");
         equal(body.p_pages, 2);
+        deepStrictEqual(body.p_balances, [
+          {
+            account: "card",
+            balance: "-700",
+            available: null,
+            currency: "USD",
+            as_of: null,
+          },
+          {
+            account: "a",
+            balance: "1234",
+            available: null,
+            currency: "USD",
+            as_of: null,
+          },
+        ]);
         deepStrictEqual(
           (body.p_changes as JsonObject[]).map((c) => c.amount_minor),
           ["-9007199254740993", "825"],
@@ -244,6 +297,7 @@ Deno.test("Initial sync handles an empty cursor, rejects invalid dispatches and 
       case "/rest/v1/rpc/complete_transaction_sync":
         equal(body.p_next_cursor, "");
         deepStrictEqual(body.p_changes, []);
+        deepStrictEqual(body.p_balances, []);
         return new Response(null, {
           status: scenario === "write_failed" ? 500 : 204,
         });

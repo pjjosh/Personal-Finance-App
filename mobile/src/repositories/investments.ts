@@ -26,10 +26,11 @@ export type InvestmentActivity = {
 };
 
 export const activityPageSize = 25;
-export async function getInvestmentAccount(mode: ConnectionMode, signal: AbortSignal, id: string, page: number) {
+export async function getConnectedAccountDetail(mode: ConnectionMode, signal: AbortSignal, id: string, page: number) {
   if (!supabase) throw new Error('Supabase unavailable');
   const account = (await getConnectedAccounts(mode, signal)).find(a => a.id === id);
-  if (!account?.investment) return null;
+  if (!account) return null;
+  if (!account.investment) return { account, status: null, holdings: [], activity: [] };
   const offset = page * activityPageSize;
   const [positions, activity] = await Promise.all([
     supabase.from('holdings')

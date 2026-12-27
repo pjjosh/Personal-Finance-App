@@ -43,6 +43,9 @@ select complete_investment_sync((:'work'::jsonb->>'run_id')::uuid,:'positions',n
 select is((select quantity from holdings),3.123456789012345678,'Exact aggregated retirement quantity');
 select ok((select cost_basis_minor is null and institution_value_minor=6025 from holdings),'Partial basis stays unknown');
 select ok((select nickname='My retirement' and current_balance_minor=6025 from accounts where id=:'account'),'Balance, nickname');
+select is((select balance_minor from balance_snapshots where account_id=:'account'),6025::bigint,'Holdings update snapshots the account');
+set local request.jwt.claim.sub=:'owner_id';
+select is(get_net_worth('plaid_sandbox')->>'total','6025','Position values are not added twice');
 select private.dispatch_investments();
 select claim_investment_sync(dispatch_token,'sandbox') as work from private.sync_runs where finished_at is null \gset
 select is((:'work'::jsonb->>'start')::date,(current_date-interval '24 months')::date,'Initial history range');

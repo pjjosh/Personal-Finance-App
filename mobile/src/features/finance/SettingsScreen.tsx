@@ -36,7 +36,7 @@ export function SettingsScreen() {
       </Section>
       <Section title="Sample data">
         <Card>
-          <Text style={styles.body}>Budget and the monthly figures on Home use connected activity. Sample balances and activity are separate. Changes to sample transactions reset when you sign out or restart the app.</Text>
+          <Text style={styles.body}>Net worth and balance charts use connected accounts. Budget and the monthly figures on Home use connected activity. Sample balances and activity are separate. Changes to sample transactions reset when you sign out or restart the app.</Text>
         </Card>
       </Section>
     </Screen>

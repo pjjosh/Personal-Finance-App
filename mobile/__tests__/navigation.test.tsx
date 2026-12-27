@@ -6,9 +6,22 @@ import { renderRouter, screen } from 'expo-router/testing-library';
 import { getLinkState } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
 import { type BudgetMonth, getBudgetMonth, getBudgetActivity, changeBudget } from '../src/repositories/budgets';
+import { getNetWorth, type BalanceReport } from '../src/repositories/net-worth';
 import { getConnectedAccounts } from '../src/repositories/connected-accounts';
-import { getInvestmentAccount } from '../src/repositories/investments';
+import { getConnectedAccountDetail } from '../src/repositories/investments';
 import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src/repositories/ledger';
+
+jest.mock('../src/repositories/net-worth', () => ({
+  ...jest.requireActual('../src/repositories/net-worth'), getNetWorth: jest.fn(),
+}));
+
+const report: BalanceReport = {
+  currency: 'USD', accounts: 2, included: 2, total: '65000', assets: '72000', liabilities: '-7000',
+  oldest: '2026-10-01T00:00:00Z', points: [
+    { date: '2026-12-01', amount: '64000', included: 2, segment: 0 },
+    { date: '2026-12-02', amount: '65000', included: 2, segment: 0 },
+  ],
+};
 
 jest.mock('../src/repositories/budgets', () => ({
   ...jest.requireActual('../src/repositories/budgets'),
@@ -40,7 +53,7 @@ jest.mock('../src/repositories/connected-accounts', () => ({
 }));
 jest.mock('../src/repositories/investments', () => ({
   ...jest.requireActual('../src/repositories/investments'),
-  getInvestmentAccount: jest.fn(),
+  getConnectedAccountDetail: jest.fn(),
 }));
 
 jest.mock('../src/lib/supabase', () => ({
@@ -70,6 +83,7 @@ let emitAuth: (event: AuthChangeEvent, session: Session | null) => void;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(getNetWorth).mockResolvedValue(report);
   jest.mocked(getBudgetMonth).mockResolvedValue(december);
   jest.mocked(getBudgetActivity).mockResolvedValue([connected]);
   jest.mocked(changeBudget).mockResolvedValue(undefined);
@@ -107,7 +121,8 @@ test('shows Mac instructions and reloads discovered accounts on return', async (
   expect(await screen.findByText('Sandbox Checking')).toBeVisible();
   expect(screen.getByText('Sandbox Credit Card')).toBeVisible();
   expect(screen.getByText('-$45.67')).toBeVisible();
-  expect(screen.getByText('Sample net worth')).toBeVisible();
+  expect(screen.queryByText('Sample net worth')).toBeNull();
+  expect(await screen.findByText('Sandbox net worth')).toBeVisible();
 });
 
 test('opens on Home and switches screens using the five tabs', async () => {
@@ -498,7 +513,7 @@ test('connected retirement holdings stay separate from fixtures and page investm
     quantity: '0.002', price: '500.005', fees_minor: '1',
     description: 'Trade ' + i, activity_type: 'buy', amount_minor: '-100', currency_code: 'USD', securities }));
   jest.mocked(getConnectedAccounts).mockResolvedValue([account]);
-  jest.mocked(getInvestmentAccount).mockResolvedValueOnce({ account, status, holdings, activity })
+  jest.mocked(getConnectedAccountDetail).mockResolvedValueOnce({ account, status, holdings, activity })
     .mockResolvedValue({ account, status, holdings, activity: activity.slice(25) });
   await renderRouter('./app', { initialUrl: '/accounts' });
   await act(() => emitAuth('INITIAL_SESSION', session));
@@ -508,19 +523,20 @@ test('connected retirement holdings stay separate from fixtures and page investm
   expect(screen.getByText('Fidelity · Retirement')).toBeVisible();
   expect(screen.getByText('View renewal instructions')).toBeVisible();
   expect(screen.queryByText(/Cost basis/)).toBeNull();
-  expect(screen.queryByText('Balance history')).toBeNull();
+  expect(screen.getByText('Balance history')).toBeVisible();
+  expect(getNetWorth).toHaveBeenCalledWith('sandbox', expect.anything(), '1M', account.id);
   expect(screen.getByText(/Trade 0 · 0.002 units · Unit price 500.005 USD · Fees \$0.01/)).toBeVisible();
   expect(screen.queryByText(/Trade 25/)).toBeNull();
   await user.press(screen.getByText('Older activity'));
   expect(await screen.findByText(/Trade 25/)).toBeVisible();
-  expect(getInvestmentAccount).toHaveBeenLastCalledWith('sandbox', expect.anything(), account.id, 1);
+  expect(getConnectedAccountDetail).toHaveBeenLastCalledWith('sandbox', expect.anything(), account.id, 1);
 });
 
 test('signed out users cannot open connected investment data', async () => {
   await renderRouter('./app', { initialUrl: '/connected-account/unknown' });
   await act(() => emitAuth('INITIAL_SESSION', null));
   expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
-  expect(getInvestmentAccount).not.toHaveBeenCalled();
+  expect(getConnectedAccountDetail).not.toHaveBeenCalled();
 });
 
 test('brokerage detail retains cash and cost basis while a retry fails', async () => {
@@ -534,7 +550,7 @@ test('brokerage detail retains cash and cost basis while a retry fails', async (
     { id: 'fund', quantity: '12.75', currency_code: 'USD', institution_value_minor: '70000', cost_basis_minor: '41900',
       price_as_of: null, securities: { name: 'Fund', ticker_symbol: 'FND', is_cash_equivalent: false } },
   ];
-  jest.mocked(getInvestmentAccount).mockResolvedValueOnce({ account, status, holdings, activity: [] })
+  jest.mocked(getConnectedAccountDetail).mockResolvedValueOnce({ account, status, holdings, activity: [] })
     .mockRejectedValueOnce(new Error('unavailable'));
   await renderRouter('./app', { initialUrl: '/connected-account/brokerage' });
   await act(() => emitAuth('INITIAL_SESSION', session));
@@ -546,4 +562,59 @@ test('brokerage detail retains cash and cost basis while a retry fails', async (
   await userEvent.setup().press(screen.getByText('Reload account'));
   expect(await screen.findByText('Could not refresh this account.')).toBeVisible();
   expect(screen.getByText('FND · 12.75 units · Cost basis $419.00')).toBeVisible();
+});
+
+test('shows connected net worth independently of budget and selects a history range', async () => {
+  jest.mocked(getBudgetMonth).mockRejectedValueOnce(new Error('unavailable'));
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Sandbox net worth')).toBeVisible();
+  expect(screen.getByText('+$10.00 over displayed period')).toBeVisible();
+  expect(screen.getByText(/Could not refresh this month/)).toBeVisible();
+  const chart = screen.getByRole('adjustable', { name: 'Balance by date' });
+  await fireEvent(chart, 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+  expect(screen.getByText('Dec 1, 2026 · $640.00')).toBeVisible();
+  jest.mocked(getNetWorth).mockResolvedValueOnce({ ...report, points: report.points.slice(0, 1) });
+  await userEvent.setup().press(screen.getByText('1Y'));
+  expect(await screen.findByText(/First snapshot on/)).toBeVisible();
+  expect(getNetWorth).toHaveBeenLastCalledWith('sandbox', expect.anything(), '1Y', undefined);
+});
+
+test('handles balance errors, incomplete coverage and empty history', async () => {
+  jest.mocked(getNetWorth).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ...report, included: 1, oldest: null, points: [] });
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Budget progress')).toBeVisible();
+  await userEvent.setup().press(await screen.findByText('Retry balance history'));
+  expect(await screen.findByText(/Partial total · 1 of 2/)).toBeVisible();
+  expect(screen.getByText('Some balance dates are unknown.')).toBeVisible();
+  expect(screen.getByText('No balance history in this period.')).toBeVisible();
+});
+
+test.each(['credit', 'depository'])('opens connected %s history without investment sections', async type => {
+  const account = { id: 'acct', type, subtype: null, name: 'Everyday', institution: 'Example',
+    currency: 'USD', balanceMinor: '-5678', asOf: '2020-01-01T00:00:00Z' };
+  jest.mocked(getConnectedAccounts).mockResolvedValue([account]);
+  jest.mocked(getConnectedAccountDetail).mockResolvedValue({ account, status: null, holdings: [], activity: [] });
+  await renderRouter('./app', { initialUrl: '/accounts' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Assets')).toBeVisible();
+  expect(screen.getByText('Liabilities')).toBeVisible();
+  await userEvent.setup().press(await screen.findByText('Everyday'));
+  expect(await screen.findByText('Balance history')).toBeVisible();
+  expect(await screen.findByText('Balance may be stale.')).toBeVisible();
+  expect(screen.queryByText('Holdings')).toBeNull();
+  expect(getNetWorth).toHaveBeenLastCalledWith('sandbox', expect.anything(), '1M', account.id);
+});
+
+test('shows no balance or chart before a connected account is visible', async () => {
+  jest.mocked(getNetWorth).mockResolvedValueOnce({
+    accounts: 0, included: 0, assets: null, liabilities: null, total: null, oldest: null, currency: 'USD', points: [],
+  });
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('No visible connected accounts.')).toBeVisible();
+  expect(screen.queryByRole('adjustable')).toBeNull();
+  expect(screen.queryByText('Sample net worth')).toBeNull();
 });

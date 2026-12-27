@@ -5,7 +5,7 @@ import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { getLinkState, type LinkState } from './link-service';
 
 export function useConnectedData<T>(read: (mode: ConnectionMode, signal: AbortSignal) => Promise<T>) {
-  const [result, setResult] = useState<{ state: LinkState; data: T }>();
+  const [result, setResult] = useState<{ state: LinkState; data: T; fetchedAt: number }>();
   const [failed, setFailed] = useState(false);
   const current = useRef<AbortController>(null);
   const reload = useCallback(() => {
@@ -17,7 +17,7 @@ export function useConnectedData<T>(read: (mode: ConnectionMode, signal: AbortSi
     void getLinkState().then(async (state) => {
       if (signal.aborted) return;
       const data = await read(state.mode, signal);
-      if (!signal.aborted) setResult({ state, data });
+      if (!signal.aborted) setResult({ state, data, fetchedAt: Date.now() });
     }).catch(() => {
       if (!signal.aborted) setFailed(true);
     });

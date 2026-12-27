@@ -1,10 +1,46 @@
 # Personal Finance App
 
-**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. The main Transactions feed, sample accounts, net worth, recent and upcoming sample activity remain separate. Chase balances reflect discovery. **Accounts** supports connected retirement and brokerage details. See [Iteration 8 setup](#iteration-8-setup).
+**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 9 setup](#iteration-9-setup).
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 9 setup
+
+History starts when the migrations run. The first snapshot uses the latest known balances. Older transactions cannot reliably reconstruct past balances. A line appears once two dates have balances. The server records quiet days even with the phone closed. An unchanged value may have an older observation date.
+
+### Hosted upgrade from Iteration 8
+
+1. Use Node 24 in the repository root. Verify the linked Supabase project and preview the migrations.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote --dry-run
+   ```
+
+   Expect only `20261227000100_balance_snapshots.sql` and `20261227000200_net_worth_history.sql`. Review any other pending changes separately.
+
+2. After approval for the hosted update, apply both migrations before deploying the worker. The previous worker can continue running during the upgrade.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote
+   npx --yes supabase@3.5.0 functions deploy sync-transactions
+   ```
+
+   Keep `PLAID_PRODUCTION_LINKING_ENABLED=false`. The existing credentials, Item and cursor stay in place. No additional Plaid product, reauthorization or manual Cron configuration is required.
+
+3. Connect and unlock the paired iPhone. The new chart uses a native dependency. Install the updated dependencies and rebuild the [independent Release](#install-the-independent-iphone-release) in place.
+
+   ```sh
+   npm ci --prefix mobile
+   node scripts/install-iphone.mjs
+   ```
+
+4. Compare **Home → Net worth** with **Accounts → Assets** plus the signed liabilities. Check the observation dates and coverage before comparing with the bank. Open a checking or credit account and verify the first snapshot. After another calendar day in the profile timezone, try the range buttons and tap the chart to inspect a date.
+
+### Local validation
+
+On an existing local Iteration 8 stack, run `npx --yes supabase@3.5.0 migration up --local` and restart the local Edge Functions server if necessary. Use only Sandbox for provider testing. The [local test suite](#run-the-checks) uses synthetic multi-day histories, account visibility changes, missing balances and pagination retries. Run resets only against disposable test data.
 
 ## Iteration 8 setup
 

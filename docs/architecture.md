@@ -1596,13 +1596,12 @@ Investments. See [Investment setup and activation limits](../README.md#iteration
 
 ## Iteration 9
 
-Net-worth history.
+Net-worth history. See [setup and rollout](../README.md#iteration-9-setup).
 
-Build:
-
-* daily balance snapshots
-* net-worth history
-* charts
+* Discovery, reauthentication, transaction synchronization and complete holdings imports record signed current balances in Supabase. The transaction adapter collects balances across a successful pagination attempt. The service-only completion function validates each account against the Item and updates balances in the same transaction as the ledger and cursor. Omitted accounts retain their last known balances.
+* `balance_snapshots` has one row per account and profile-local calendar day. Account writes update the day's snapshot. Supabase Cron fills missing days hourly from active accounts without calling Plaid or advancing their observation times. The migration seeds the current day only. Provider timestamps and backend observation times are separate and legacy observation times can be unknown.
+* The caller-RLS `get_net_worth` RPC returns current totals and date-ordered history together. It filters by owner, provider and current account visibility. Aggregates use the profile currency. Individual account history uses the account currency. Exact minor units cross the mobile boundary as text. Missing balances and other currencies reduce coverage. Investments contribute the account balance once.
+* Home shows net worth and Accounts shows the asset and liability breakdown. Each connected account has a balance chart. The iPhone uses react-native-svg for 1M, 3M, 6M, 1Y and All ranges. Long histories are sampled with both endpoints retained. Gaps and changes in contributing accounts break the line. The app flags known balance dates older than five days and indicates unknown dates separately.
 
 ---
 
@@ -1725,7 +1724,6 @@ All synchronization logic must be idempotent and safe to retry.
 
 The following are intentionally not decided yet:
 
-* exact charting library
 * offline mutation queue
 * optional Expo Web/PWA target and browser-specific storage
 * iPad-specific layout

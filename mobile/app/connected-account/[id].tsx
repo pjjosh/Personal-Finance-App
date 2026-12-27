@@ -1,1 +1,1 @@
-export { ConnectedInvestmentAccountScreen as default } from '../../src/features/investments/ConnectedInvestmentAccountScreen';
+export { ConnectedAccountScreen as default } from '../../src/features/finance/ConnectedAccountScreen';

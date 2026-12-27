@@ -66,7 +66,14 @@ select is((select count(*) from transactions where user_id=:'owner_id'),0::bigin
   'Rows before the failure roll back');
 select is((select transactions_cursor from private.plaid_items where id=:'item_id'),null::text,
   'Failed batch does not advance cursor');
-select complete_transaction_sync(:'run',null,'first',2,jsonb_build_array(:'purchase'::jsonb),null);
+select throws_ok(format($$select complete_transaction_sync(%L,null,'first',2,%L,null,
+  '[{"account":"different","balance":"200","currency":"USD"}]')$$,:'run',jsonb_build_array(:'purchase'::jsonb)),
+  'P0001','Invalid balance mapping','Unmapped balance rolls back cursor and ledger');
+select is((select count(*) from transactions where user_id=:'owner_id'),0::bigint,'No partial transaction commit');
+select complete_transaction_sync(:'run',null,'first',2,jsonb_build_array(:'purchase'::jsonb),null,
+  '[{"account":"acct","balance":"9007199254740993","currency":"USD"}]');
+select is((select balance_minor from balance_snapshots where user_id=:'owner_id'),9007199254740993::bigint,
+  'Transaction completion snapshots exact current balance');
 select is((select amount_minor from transactions where user_id=:'owner_id'),-9007199254740993::bigint,
   'Exact signed amount survives ingestion');
 select is((select cashflow_source from transactions where user_id=:'owner_id'),'unclassified',

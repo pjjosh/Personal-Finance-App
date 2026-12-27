@@ -2,8 +2,9 @@ import { type JsonObject, object, requiredString } from "./http.ts";
 import {
   currencyDigits,
   minorUnits,
-  PlaidError,
+  normalizeAccounts,
   type plaidClient,
+  PlaidError,
 } from "./plaid.ts";
 
 type TransactionKey = {
@@ -94,7 +95,23 @@ export function normalizePage(page: JsonObject) {
     typeof page.next_cursor !== "string" ||
     (!page.next_cursor && (page.has_more || changes.length))
   ) throw new Error("Invalid pagination");
-  return { changes, hasMore: page.has_more, nextCursor: page.next_cursor };
+  // A page may omit accounts with no changes. Never clear them or use
+  // available credit as a substitute for a missing current balance.
+  const balances = normalizeAccounts(page.accounts ?? [])
+    .filter((a) => a.current_balance_minor !== null && a.type !== "investment")
+    .map((a) => ({
+      account: a.provider_account_id,
+      balance: a.current_balance_minor,
+      available: a.available_balance_minor,
+      currency: a.currency_code,
+      as_of: a.balance_as_of,
+    }));
+  return {
+    changes,
+    balances,
+    hasMore: page.has_more,
+    nextCursor: page.next_cursor,
+  };
 }
 
 export class InvalidData extends Error {}
@@ -109,6 +126,10 @@ export async function readChanges(
   // the run in Postgres, which still holds the original committed cursor.
   for (let attempt = 0; attempt < 3; attempt++) {
     const changes: TransactionChange[] = [];
+    const balances = new Map<
+      string,
+      ReturnType<typeof normalizePage>["balances"][number]
+    >();
     let cursor = start;
     const seen = new Set([start]);
     for (let pages = 1; pages <= 100; pages++) {
@@ -126,8 +147,18 @@ export async function readChanges(
         throw new InvalidData();
       }
       changes.push(...page.changes);
+      for (const balance of page.balances) {
+        const previous = balances.get(balance.account);
+        if (
+          previous?.as_of && balance.as_of &&
+          Date.parse(previous.as_of) > Date.parse(balance.as_of)
+        ) continue;
+        balances.set(balance.account, balance);
+      }
       cursor = page.nextCursor;
-      if (!page.hasMore) return { changes, pages, cursor };
+      if (!page.hasMore) {
+        return { changes, pages, cursor, balances: [...balances.values()] };
+      }
       if (seen.has(cursor) || pages === 100) throw new PaginationError();
       seen.add(cursor);
     }

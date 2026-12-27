@@ -19,6 +19,7 @@ export type ConnectedAccount = {
   balanceMinor: string | null;
   currency: string | null;
   asOf: string | null;
+  observedAt?: string | null;
 };
 
 type AccountRow = {
@@ -31,13 +32,14 @@ type AccountRow = {
   current_balance_minor: string | null;
   currency_code: string | null;
   balance_as_of: string | null;
+  balance_observed_at: string | null;
 };
 
 export async function getConnectedAccounts(mode: ConnectionMode, signal: AbortSignal): Promise<ConnectedAccount[]> {
   if (!supabase) throw new Error('Supabase is unavailable');
   const { data, error } = await supabase
     .from('accounts')
-    .select('id, type, subtype, name, nickname, current_balance_minor::text, currency_code, balance_as_of, institutions(name)')
+    .select('id, type, subtype, name, nickname, current_balance_minor::text, currency_code, balance_as_of, balance_observed_at, institutions(name)')
     .eq('provider', provider(mode))
     .eq('is_active', true)
     .eq('is_hidden', false)
@@ -63,6 +65,7 @@ export async function getConnectedAccounts(mode: ConnectionMode, signal: AbortSi
     balanceMinor: account.current_balance_minor,
     currency: account.currency_code,
     asOf: account.balance_as_of,
+    observedAt: account.balance_observed_at,
   }));
 }
 
