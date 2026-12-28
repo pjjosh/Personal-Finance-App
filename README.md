@@ -8,6 +8,12 @@
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
 
+## Iteration 13.3 iPhone update
+
+If Finly 13.2 is installed, connect and unlock the paired phone. From the repository root run `nvm use` and `node scripts/install-iphone.mjs` to replace the bundled app in place. There are no new native dependencies or backend steps. For an older installation, complete the branding setup below first.
+
+On **Home**, select a chart range and touch the chart to inspect a recorded balance. **Net cash flow** subtracts posted spending from income. **Budget** includes pending spending in the committed amount. An **Amount owed** in Accounts is shown as a positive magnitude and already reduces net worth. Tap the status on Home or open **Settings → Connections & sync** for institution diagnostics.
+
 ## Iteration 13.2 iPhone update
 
 For an existing Iteration 13 installation, update in place. The name, icon, splash screen and appearance support require a native rebuild. Keep the app installed and retain the existing signing team and [Release configuration](#install-the-independent-iphone-release). Connect and unlock the paired iPhone. From the repository root run
@@ -21,7 +27,7 @@ node scripts/install-iphone.mjs
 
 The one-time sync generates assets in a temporary directory and copies only the branding resources and three Info.plist values into an existing project. Skip the sync for a fresh checkout without an iOS project. The installer generates it. Avoid a clean prebuild. Expo's project name stays `Personal Finance` so the Xcode workspace and scheme remain `PersonalFinance`. The explicit iOS display name override to **Finly** is intentional.
 
-Check the Home Screen icon, launch Finly, then try **Settings → Appearance**. System follows the iPhone. Light and Dark should persist after reopening. Check the five tabs, an existing transaction in **Activity**, and Face ID if enabled. There is no database migration, account relinking or hosted deployment for this update. To match the optional hosted email branding, set the sender name to Finly and use the local [magic link template](supabase/templates/magic_link.html) with the subject “Sign in to Finly”. Keep the current redirect URLs and authentication settings.
+Check the Home Screen icon, launch Finly, then try **Settings → Appearance → Theme**. System follows the iPhone. Light and Dark should persist after reopening. Check the five tabs, an existing transaction in **Activity**, and Face ID if enabled. There is no database migration, account relinking or hosted deployment for this update. To match the optional hosted email branding, set the sender name to Finly and use the local [magic link template](supabase/templates/magic_link.html) with the subject “Sign in to Finly”. Keep the current redirect URLs and authentication settings.
 
 ## Iteration 13 setup
 
@@ -85,7 +91,7 @@ Settings now includes **Face ID**, **Export data**, **Clear local cache** and **
    node scripts/install-iphone.mjs
    ```
 
-5. Check **Settings → Sync status** and the existing Chase data. Enable Face ID, verify the app switcher hides the financial view, cancel and retry unlock, then force-quit and open offline. Confirm the device passcode fallback. Use a trusted private destination for any exports. Never test permanent deletion on the hosted account.
+5. Check **Settings → Connections & sync** and the existing Chase data. Enable Face ID, verify the app switcher hides the financial view, cancel and retry unlock, then force-quit and open offline. Confirm the device passcode fallback. Use a trusted private destination for any exports. Never test permanent deletion on the hosted account.
 
 ### Data controls
 
@@ -126,7 +132,7 @@ Use a disposable local stack and [run the checks](#run-the-checks). Use Sandbox 
    node scripts/install-iphone.mjs
    ```
 
-4. Open Home while online. Check **Settings → Sync status**, **Accounts** and **Activity**. Check **Offline copies** for saved timestamps. If a view is still loading, use **Refresh status** after the first reads finish. In airplane mode, quit and reopen with the same restorable session. Check saved timestamps, transaction details and read-only controls. Turn airplane mode off and confirm the screens refresh. Use the existing Chase connection without making test edits.
+4. Open Home while online. Check **Settings → Connections & sync**, **Accounts** and **Activity**. Check **Offline copies** for saved timestamps. If a view is still loading, use **Refresh status** after the first reads finish. In airplane mode, quit and reopen with the same restorable session. Check saved timestamps, transaction details and read-only controls. Turn airplane mode off and confirm the screens refresh. Use the existing Chase connection without making test edits.
 
 ### Offline behavior
 
@@ -221,7 +227,7 @@ The hosted project has both investment migrations and the four updated Edge Func
 2. Enter your hosted owner email. Open the newest Supabase sign-in email on this Mac within five minutes. The terminal waits up to ten minutes for the server switch. Keep it open. If the target is unavailable or reserved, check the connection state before retrying.
 3. Only during an explicitly approved connection window, the operator sets `PLAID_PRODUCTION_LINKING_ENABLED` on the hosted project to the intended institution ID and a UTC Unix expiry in seconds, separated by a colon. Use `ins_12` for Fidelity or `ins_11` for Charles Schwab. Both session creation and exchange require a matching window with at most 15 minutes remaining. The old `true` value only covers the first Chase connection. Press Enter after the operator confirms readiness. Check the institution and type `CONNECT FIDELITY` or `CONNECT SCHWAB` when prompted. Select the matching institution in the browser. Do not choose similarly named banks or the separate Schwab Retirement Plan Center. Complete authentication directly with the institution and choose all intended investment accounts for that login together.
 4. Keep Terminal open. The operator restores the switch to `false` as soon as the encrypted Item is saved, or immediately if the attempt stops or becomes uncertain. The utility cannot change the switch. Do not start another session while an exchange is unresolved. Do not share browser URLs, passwords or login codes.
-5. On the updated iPhone open **Accounts → Connected accounts**. Allow several minutes for the first holdings and activity imports. Confirm the expected accounts before adding another institution. Use `node scripts/link.mjs reauth --hosted` for repairs, select the existing connection and confirm its displayed name. Repairs need no new linking window.
+5. On the updated iPhone open **Accounts**. Allow several minutes for the first holdings and activity imports. Confirm the expected accounts before adding another institution. Use `node scripts/link.mjs reauth --hosted` for repairs, select the existing connection and confirm its displayed name. Repairs need no new linking window.
 
 ### Local investment test
 
@@ -235,7 +241,7 @@ The hosted project has both investment migrations and the four updated Edge Func
    ```
 
 2. Sign in with the local owner email and Mailpit code. Use **only Sandbox credentials** in the browser. Select a previously unlinked institution supporting Investments. Try a simulated Fidelity retirement account or Charles Schwab brokerage account where available. A [custom Sandbox user](https://plaid.com/docs/investments/#testing-investments) with a 401(k) and brokerage account also works. The existing duplicate-institution protection still applies. Reauthentication preserves the original product.
-3. Run the [local iPhone build](#run-the-iphone-app-locally) against the same stack. After discovery, allow a few minutes for the two imports. Open **Accounts → Sandbox connections** and tap the retirement or investment account. Check market values, fractional units, optional cost basis and older activity. **Reload account** reads Supabase. Holdings and activity show separate sync times.
+3. Run the [local iPhone build](#run-the-iphone-app-locally) against the same stack. After discovery, allow a few minutes for the two imports. Open **Accounts** and tap the retirement or investment account. Check market values, fractional units, optional cost basis and older activity. **Reload account** reads Supabase. Holdings and activity show separate sync times.
 4. For automatic updates, configure the [Sandbox webhook](#receive-sandbox-webhooks). Initial import and a single delayed history check also work without a tunnel. A local administrator can retry a specific Item with `select private.queue_sandbox_sync('ITEM_UUID'::uuid);` using the internal UUID below. Renew expired access with `node scripts/link.mjs reauth` and select the existing connection.
 
 ```sql

@@ -1,62 +1,72 @@
-import { Text } from 'react-native';
+import { View } from 'react-native';
 
-import { useTheme } from '../../theme/ThemeProvider';
-import { getConnectedAccounts, formatBalance } from '../../repositories/connected-accounts';
-import { getDiagnostics } from '../../repositories/sync';
-import { accountHealth } from '../sync/model';
+import { ListRow } from '../../components/ListRow';
+import { AppText, CacheNotice, EmptyState, ErrorState, LinkText, LoadingState, Screen } from '../../components/ui';
+import { getConnectedAccounts, formatBalance, type ConnectedAccount } from '../../repositories/connected-accounts';
+import { spacing } from '../../theme/styles';
 import { useConnectedData } from '../connect/use-connected-data';
-import { accountGroup, accountGroups, healthLabel } from '../investments/model';
+import { accountGroup, healthLabel } from '../investments/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
-import { CacheNotice, Action, Card, LinkText, Row, Screen, Section } from '../../components/ui';
+import { staleBalance } from '../net-worth/model';
+import { accountHealth } from '../sync/model';
+import { useSyncSummary } from '../sync/use-sync-summary';
+
+const groups = [
+  { title: 'Cash', kinds: ['Cash'], icon: 'bank' },
+  { title: 'Retirement & investments', kinds: ['Retirement', 'Investments'], icon: 'budget' },
+  { title: 'Credit', kinds: ['Credit'], icon: 'accounts' },
+  { title: 'Other', kinds: ['Other'], icon: 'bank' },
+] as const;
+
+function accountDisplay(account: ConnectedAccount) {
+  const { balanceMinor, currency, type, asOf, observedAt, investment } = account;
+  const credit = type === 'credit' || type === 'loan';
+  const owed = credit && balanceMinor?.startsWith('-');
+  const kind = credit ? (owed || balanceMinor === '0' ? 'Amount owed' : 'Credit balance')
+    : type === 'investment' ? (accountGroup(account) === 'Retirement' ? 'Retirement' : 'Investment') : 'Current balance';
+  const time = asOf ?? observedAt ?? investment?.holdings_at;
+  const freshness = time ? (asOf ? 'As of ' : observedAt ? 'Observed ' : 'Holdings synced ') +
+    new Date(time).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : 'Balance date unknown';
+  return {
+    value: formatBalance(owed && balanceMinor ? balanceMinor.slice(1) : balanceMinor, currency),
+    subtitle: [account.institution, balanceMinor !== null && currency && kind, freshness].filter(Boolean).join(' · '),
+  };
+}
 
 export function AccountsScreen() {
-  const { styles } = useTheme();
-  const { state, data: connectedAccounts, failed, reload, cached, online, fetchedAt } = useConnectedData(['accounts'], getConnectedAccounts);
+  const { state, data, failed, reload, cached, online, fetchedAt, viewedAt } = useConnectedData(['accounts'], getConnectedAccounts);
   const live = state?.mode === 'production';
-
-  const { data: diagnostics } = useConnectedData(['diagnostics'], getDiagnostics);
-  return (
-    <Screen title="Accounts">
-      <BalanceHistory compact />
-      <Section title={live ? 'Connected accounts' : state ? 'Sandbox connections' : 'Connections'}>
-        <Card>
-          {state && (state.enabled || state.busy || state.linked) && (
-            <LinkText href="/connect">{state.busy ? 'Check connection status'
-              : state.needsAttention ? 'Renew access on Mac' : state.linked ? 'Manage connections on Mac'
-              : live ? 'Connect an institution' : 'Connect Sandbox institution'}</LinkText>
-          )}
-          {!cached && live && !state.enabled && !state.busy && !state.linked &&
-            <Text style={styles.muted}>New connections are disabled.</Text>}
-          <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
-          {online && failed && (
-            <>
-              <Text accessibilityRole="alert" style={styles.error}>Could not refresh connected accounts.</Text>
-              <Action label="Retry loading accounts" onPress={reload} />
-            </>
-          )}
-          {!connectedAccounts && !failed && <Text style={styles.muted}>Loading connected accounts…</Text>}
-          {connectedAccounts?.length === 0 && !failed && <Text style={styles.muted}>{live ? 'No visible accounts.' : 'No Sandbox accounts connected.'}</Text>}
-          {connectedAccounts?.some(a => !a.investment) && <LinkText href="/transactions">View transactions</LinkText>}
-        </Card>
-        {accountGroups.map(group => {
-          const matching = connectedAccounts?.filter(account => accountGroup(account) === group);
-          if (!matching?.length) return null;
-          return <Card key={group}>
-            <Text style={styles.rowTitle}>{group}</Text>
-            {matching.map(account => {
-              const status = account.investment;
-              const freshness = account.asOf ? 'Balance as of ' + new Date(account.asOf).toLocaleString()
-                : account.observedAt ? 'Observed ' + new Date(account.observedAt).toLocaleString()
-                : status?.holdings_at ? 'Synced ' + new Date(status.holdings_at).toLocaleString() : 'Balance date unknown';
-              return <Row key={account.id} title={account.name}
-                subtitle={[account.institution, freshness].filter(Boolean).join(' · ')}
-                badge={accountHealth(diagnostics, account.id) ?? (status && status.health !== 'healthy' ? healthLabel[status.health] : undefined)}
-                value={formatBalance(account.balanceMinor, account.currency)}
-                href={{ pathname: '/connected-account/[id]', params: { id: account.id } }} />;
-            })}
-          </Card>;
-        })}
-      </Section>
-    </Screen>
-  );
+  const sync = useSyncSummary();
+  const accounts = data?.map(account => ({ account, issue: accountHealth(sync.diagnostics, account.id) ??
+    (account.investment && account.investment.health !== 'healthy' ? healthLabel[account.investment.health] :
+      staleBalance(account.asOf ?? account.observedAt, viewedAt) ? 'Balance may be stale' : undefined) }));
+  const partial = failed || cached || accounts?.some(({ account, issue }) =>
+    issue || account.balanceMinor === null || !account.currency || (!account.asOf && !account.observedAt));
+  const healthy = sync.healthy && !partial;
+  return <Screen core title="Accounts">
+    <BalanceHistory compact />
+    <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
+    {online && failed && <ErrorState retryLabel="Retry loading accounts" retry={reload}>Could not refresh connected accounts.</ErrorState>}
+    {!data && !failed && <LoadingState label="Loading connected accounts…" />}
+    {data?.length === 0 && !failed && <EmptyState>{live ? 'No visible accounts.' : 'No Sandbox accounts connected.'}</EmptyState>}
+    {groups.map(({ title, kinds, icon }) => {
+      const matches = accounts?.filter(({ account }) => kinds.some(kind => accountGroup(account) === kind));
+      if (!matches?.length) return null;
+      return <View key={title} style={{ gap: spacing.xs }}>
+        <AppText accessibilityRole="header" variant="sectionTitle">{title}</AppText>
+        {matches.map(({ account, issue }, index) => <ListRow key={account.id} icon={icon} title={account.name}
+          {...accountDisplay(account)} status={issue} divider={index < matches.length - 1}
+          href={{ pathname: '/connected-account/[id]', params: { id: account.id } }} />)}
+      </View>;
+    })}
+    <ListRow framed icon={healthy ? 'check' : 'sync'} href="/sync-status"
+      title={sync.healthy && partial ? 'Check account balances' : sync.title} subtitle={sync.detail ?? 'View sync status'} />
+    {state && (state.enabled || state.busy || state.linked || state.needsAttention) &&
+      <ListRow framed icon="bank" href="/connect" title={state.busy ? 'Check connection status'
+        : state.needsAttention ? 'Renew access on Mac' : state.linked ? 'Manage connections on Mac'
+        : live ? 'Connect an institution' : 'Connect Sandbox institution'} />}
+    {!cached && live && !state.enabled && !state.busy && !state.linked &&
+      <EmptyState>New connections are disabled.</EmptyState>}
+    {data?.some(a => !a.investment) && <LinkText href="/transactions">View transactions</LinkText>}
+  </Screen>;
 }

@@ -1,14 +1,20 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../../theme/ThemeProvider';
 import { supabase } from '../../lib/supabase';
 import { useDeviceLock } from '../auth/PrivacyGate';
 import { useFinance } from '../connect/FinanceProvider';
-import { Action, Card, Row, Screen, Section, ChoiceList, ErrorState } from '../../components/ui';
+import { useSyncSummary } from '../sync/use-sync-summary';
+import { BrandMark, Icon } from '../../components/Brand';
+import { IconTile, ListRow } from '../../components/ListRow';
+import { spacing } from '../../theme/styles';
+import { AppText, Screen, ChoiceList, Toggle, ErrorState } from '../../components/ui';
 
 export function SettingsScreen() {
-  const { styles, preference, setPreference, saveFailed } = useTheme();
+  const { styles, colors, preference, setPreference, saveFailed } = useTheme();
+  const sync = useSyncSummary();
+  const [choosing, setChoosing] = useState(false);
   const lock = useDeviceLock();
   const { store, email } = useFinance();
   const [cache, setCache] = useState('');
@@ -30,40 +36,56 @@ export function SettingsScreen() {
     }
   }
 
-  return (
-    <Screen title="Settings">
-      <Section title="Account">
-        <Card>
-          <Row title="Signed in" subtitle={email} />
-          <Row title="Sync status" subtitle="Institution updates and recent issues" href="/sync-status" />
-          <Action disabled={signingOut} onPress={signOut} label={signingOut ? 'Signing out…' : 'Sign out'} />
-          {failed && <Text accessibilityRole="alert" style={styles.error}>Could not sign out. Try again.</Text>}
-        </Card>
-      </Section>
-      <Section title="Appearance">
-        <Card>
-          <ChoiceList label="Theme" selected={preference} onSelect={setPreference}
-            options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
-          {saveFailed && <ErrorState>Theme changed for this session. Select it again to retry saving.</ErrorState>}
-        </Card>
-      </Section>
-      <Section title="Privacy and data">
-        <Card>
-          <Row title="Face ID" value={lock.enabled ? 'On' : 'Off'}
-            subtitle="Unlock on launch and after leaving the app. Your device passcode can also unlock it." />
-          <Action label={lock.enabled ? 'Turn off Face ID' : 'Turn on Face ID'} disabled={lock.busy} onPress={lock.toggle} />
-          {lock.error && <Text accessibilityRole="alert" style={styles.error}>{lock.error}</Text>}
-          <Row title="Export data" subtitle="Transactions CSV or full JSON archive" href="/export" />
-          <Row title="Offline copies" subtitle="Clear this phone’s saved data. Opening a screen online can save it again." />
-          <Action label="Clear local cache" disabled={!store || cache === 'Clearing…'} onPress={() => {
-            setCache('Clearing…');
-            void store?.clearCache().then(() => setCache('Local cache cleared.'))
-              .catch(() => setCache('Could not clear all copies. Try again.'));
-          }} />
-          {cache && <Text accessibilityRole="alert" style={styles.muted}>{cache}</Text>}
-          <Row title="Delete financial data" subtitle="Disconnect institutions and permanently erase connected data" href="/delete-data" />
-        </Card>
-      </Section>
-    </Screen>
-  );
+  function clearCache() {
+    setCache('Clearing…');
+    void store?.clearCache().then(() => setCache('Local cache cleared.'))
+      .catch(() => setCache('Could not clear all copies. Try again.'));
+  }
+
+  return <Screen core title="Settings">
+    <View style={styles.brandedHeading}>
+      <BrandMark size={50} />
+      <View style={styles.heading}>
+        <AppText variant="sectionTitle">Finly</AppText>
+        <AppText variant="muted">{email || 'Personal workspace'}</AppText>
+      </View>
+    </View>
+    <View>
+      <AppText accessibilityRole="header" variant="sectionTitle">Account &amp; sync</AppText>
+      <ListRow icon="sync" title="Connections &amp; sync" href="/sync-status" divider
+        subtitle={sync.healthy ? sync.detail : sync.title} />
+      <ListRow icon="calendar" title="Recurring payments" subtitle="Bills and subscriptions" href="/recurring" />
+    </View>
+    <View>
+      <AppText accessibilityRole="header" variant="sectionTitle">Appearance</AppText>
+      <ListRow icon="theme" title="Theme" subtitle="App appearance" expanded={choosing}
+        value={preference[0].toUpperCase() + preference.slice(1)} onPress={() => setChoosing(!choosing)} />
+      {choosing && <ChoiceList label="Choose appearance" selected={preference} onSelect={setPreference}
+        options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />}
+      {saveFailed && <ErrorState>Theme changed for this session. Select it again to retry saving.</ErrorState>}
+    </View>
+    <View>
+      <AppText accessibilityRole="header" variant="sectionTitle">Privacy &amp; data</AppText>
+      <View style={[styles.row, { paddingVertical: spacing.sm }]}>
+        <IconTile name="face" />
+        <View style={styles.rowLabel}>
+          <AppText variant="rowTitle">Face ID</AppText>
+          <AppText variant="muted">Require on launch and return</AppText>
+        </View>
+        <Toggle accessibilityLabel="Face ID" accessibilityHint="Use Face ID or device passcode to unlock Finly"
+          value={lock.enabled} disabled={lock.busy} onValueChange={lock.toggle} />
+      </View>
+      {lock.error && <ErrorState>{lock.error}</ErrorState>}
+      <ListRow icon="download" title="Export data" subtitle="CSV or JSON archive" href="/export" divider />
+      <ListRow icon="eye" title="Clear local cache" subtitle="Remove offline copies on this phone" divider
+        disabled={!store || cache === 'Clearing…'} onPress={clearCache} />
+      {cache && <Text accessibilityRole="alert" style={styles.muted}>{cache}</Text>}
+      <ListRow icon="trash" title="Delete financial data" subtitle="Permanent action" href="/delete-data" />
+    </View>
+    <Pressable accessibilityRole="button" disabled={signingOut} onPress={signOut} style={styles.row}>
+      <Icon name="logout" color={colors.textMuted} />
+      <Text style={[styles.rowTitle, { color: colors.textMuted }]}>{signingOut ? 'Signing out…' : 'Sign out'}</Text>
+    </Pressable>
+    {failed && <ErrorState>Could not sign out. Try again.</ErrorState>}
+  </Screen>;
 }
