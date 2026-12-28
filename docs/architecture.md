@@ -1641,15 +1641,12 @@ Production hardening. See [setup and rollout](../README.md#iteration-12-setup).
 
 ## Iteration 13
 
-Insights.
+Insights. See [setup and rollout](../README.md#iteration-13-setup).
 
-Possible features:
-
-* spending trends
-* savings trends
-* category comparisons
-* recurring-expense changes
-* natural-language financial questions
+* The caller-RLS `get_insights` RPC reads one snapshot for the authenticated owner, selected provider and profile currency. The profile timezone determines the reporting date. The 3, 6 and 12 month ranges include the current month. Monthly totals and rates come from the same summaries as Budget. A zero-income, zero-spending summary requires a posted budget entry to distinguish a real zero from pending-only history.
+* Category comparisons use net posted spending from the last two closed calendar months. Both months require observed activity. Each category links to either month's existing Budget detail. Changes to historical classifications and visibility flow through the existing summary triggers.
+* For confirmed expense streams, the report compares the two latest eligible posted charges through the profile date. It omits excluded occurrences, budget exclusions and refunds. The latest payment must be in range. The baseline search extends 13 months before the range to accommodate annual schedules. The report returns up to 20 changed streams in reverse payment date order.
+* The protected Insights screen opens from Home. The iPhone calculates differences and averages with BigInt, displays the open month separately and excludes it from monthly comparisons and averages. Each visited range uses the encrypted owner and environment scoped cache. Ledger and recurring changes invalidate those reports. No new financial state or external AI service is involved.
 
 ---
 

@@ -10,6 +10,7 @@ import { getLinkState } from '../src/features/connect/link-service';
 import { authCallbackUrl, supabase } from '../src/lib/supabase';
 import { type BudgetMonth, getBudgetMonth, getBudgetActivity, changeBudget } from '../src/repositories/budgets';
 import { getNetWorth, type BalanceReport } from '../src/repositories/net-worth';
+import { getInsights, type Insights } from '../src/repositories/insights';
 import { getConnectedAccounts } from '../src/repositories/connected-accounts';
 import { getConnectedAccountDetail } from '../src/repositories/investments';
 import type { Stream } from '../src/features/recurring/model';
@@ -24,6 +25,9 @@ jest.mock('expo-screen-capture', () => ({
   enableAppSwitcherProtectionAsync: async () => {}, disableAppSwitcherProtectionAsync: async () => {},
 }));
 jest.mock('../src/repositories/sync', () => ({ getDiagnostics: jest.fn(async () => []) }));
+jest.mock('../src/repositories/insights', () => ({
+  ...jest.requireActual('../src/repositories/insights'), getInsights: jest.fn(),
+}));
 
 jest.mock('../src/repositories/recurring', () => ({
   getUpcoming: jest.fn(), getStream: jest.fn(), getStreams: jest.fn(), getTransactionStream: jest.fn(), changeRecurring: jest.fn(),
@@ -774,4 +778,84 @@ test('a connection loss keeps the transaction draft but blocks submission until 
   await act(() => notify({ isConnected: true } as NetInfoState));
   expect(await screen.findByDisplayValue('Unsent draft')).toBeVisible();
   expect(saveLedger).not.toHaveBeenCalled();
+});
+
+const insights: Insights = {
+  today: '2026-12-27', currency: 'USD',
+  months: [
+    { month: '2026-07-01', totals: null },
+    { month: '2026-08-01', totals: null },
+    { month: '2026-09-01', totals: null },
+    { month: '2026-10-01', totals: { income: '10000', posted: '2000', saved: '8000', rate: '8000' } },
+    { month: '2026-11-01', totals: { income: '10000', posted: '3000', saved: '7000', rate: '7000' } },
+    { month: '2026-12-01', totals: { income: '0', posted: '111', saved: '-111', rate: null } },
+  ],
+  categories: [{ id: 'dining', name: 'Dining', latest: '3000', previous: '2000' }],
+  recurring: [{ id: 'schedule', name: 'Internet plan', account: 'Checking',
+    previousDate: '2026-11-01', latestDate: '2026-12-01', previous: '5000', latest: '5900' }],
+};
+
+test('opens Insights from Home, inspects months and follows both kinds of evidence', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getInsights).mockResolvedValue(insights);
+  jest.mocked(getBudgetMonth).mockResolvedValue({ ...december, month: '2026-11-01' });
+  jest.mocked(getStream).mockResolvedValue({ stream: { ...suggestion, status: 'confirmed' }, entries: [], more: false });
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await user.press(await screen.findByText('Insights'));
+  expect(await screen.findByText('Average $25.00 · 2 completed months')).toBeVisible();
+  expect(getInsights).toHaveBeenCalledWith('sandbox', expect.anything(), 6);
+  const chart = screen.getByRole('adjustable', { name: 'Posted spending by month' });
+  await fireEvent(chart, 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+  expect(screen.getByText('December 2026 · In progress')).toBeVisible();
+  expect(screen.getByText('$1.11')).toBeVisible();
+  await user.press(screen.getByRole('button', { name: 'Savings rate' }));
+  expect(screen.getByText('−10 pp vs October 2026')).toBeVisible();
+  await user.press(screen.getByRole('link', { name: 'November 2026, $30.00' }));
+  expect(await screen.findByRole('header', { name: 'Dining' })).toBeVisible();
+  expect(getBudgetActivity).toHaveBeenCalledWith('sandbox', expect.anything(), '2026-11-01', '2026-12-01', 'USD', 'dining', 0);
+  await act(() => router.back());
+  await user.press(await screen.findByText('Internet plan'));
+  expect(await screen.findByText('Checking · Confirmed')).toBeVisible();
+  expect(getStream).toHaveBeenCalledWith('sandbox', expect.anything(), 'schedule', 0);
+});
+
+test('Insights requires sign-in even via a deep link', async () => {
+  await renderRouter('./app', { initialUrl: '/insights' });
+  await act(() => emitAuth('INITIAL_SESSION', null));
+  expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
+  expect(getInsights).not.toHaveBeenCalled();
+});
+
+test('Insights switches ranges without showing stale totals, retries and distinguishes empty history', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getInsights).mockResolvedValueOnce(insights).mockRejectedValueOnce(new Error('unavailable'))
+    .mockResolvedValueOnce({ ...insights, months: insights.months.slice(0, 3), recurring: [], categories: null });
+  await renderRouter('./app', { initialUrl: '/insights' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await user.press(await screen.findByText('3M'));
+  expect(await screen.findByText(/Could not refresh insights/)).toBeVisible();
+  expect(screen.queryByText('Dining')).toBeNull();
+  await user.press(screen.getByText('Retry'));
+  expect(await screen.findByText(/No posted income or spending/)).toBeVisible();
+  expect(getInsights).toHaveBeenLastCalledWith('sandbox', expect.anything(), 3);
+});
+
+test('Insights keeps the saved reporting date offline and refreshes on reconnect', async () => {
+  const saved = jest.spyOn(FinanceSession.prototype, 'cached').mockResolvedValue({
+    state: { mode: 'sandbox', enabled: false, linked: false, busy: false, review: false, needsAttention: false },
+    fetchedAt: 123456, data: insights,
+  });
+  jest.mocked(getLinkState).mockImplementationOnce(() => new Promise(() => {}));
+  jest.mocked(getInsights).mockResolvedValue({ ...insights, today: '2026-12-28' });
+  await renderRouter('./app', { initialUrl: '/insights' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const notify = jest.mocked(NetInfo.addEventListener).mock.calls[0][0];
+  await act(() => notify({ isConnected: false } as NetInfoState));
+  expect(await screen.findByText(/Saved on this device/)).toBeVisible();
+  expect(screen.getByText(/Sandbox · USD · Dec 27, 2026/)).toBeVisible();
+  expect(getInsights).not.toHaveBeenCalled();
+  await act(() => notify({ isConnected: true } as NetInfoState));
+  expect(await screen.findByText(/Sandbox · USD · Dec 28, 2026/)).toBeVisible();
+  saved.mockRestore();
 });

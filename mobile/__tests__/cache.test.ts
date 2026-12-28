@@ -156,6 +156,21 @@ test('ledger edits evict related reports and forecasts while leaving balances in
   session.close();
 });
 
+test.each(['ledger', 'recurring'] as const)('%s edits invalidate every saved insights range', async kind => {
+  const session = new FinanceSession('insights-' + kind);
+  jest.spyOn(session, 'warm').mockResolvedValue(undefined);
+  await session.status();
+  await session.fetch('sandbox', ['insights', 6], async () => sample.data);
+  await session.fetch('sandbox', ['insights', 12], async () => sample.data);
+  expect(await session.cached(['insights', 6])).toMatchObject({ data: sample.data });
+  expect(await session.cached(['insights', 3])).toBeUndefined();
+  session.changed(kind);
+  expect(await session.cached(['insights', 6])).toBeUndefined();
+  expect(await session.cached(['insights', 12])).toBeUndefined();
+  expect(session.revision('insights')).toBe(1);
+  await session.close();
+});
+
 test('monthly cache key follows profile-local rollover and never relabels an old report', async () => {
   const session = new FinanceSession('month');
   await session.status();

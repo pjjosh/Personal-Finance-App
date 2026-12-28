@@ -25,6 +25,7 @@ export function HomeScreen() {
         </Card>}
         {!data && !failed && <Text style={styles.muted}>Loading this month…</Text>}
         {data && <MonthlyMetrics report={data} />}
+        <Row title="Insights" subtitle="Spending, savings and payment changes" href="/insights" />
       </Section>
       {data && <Section title="Budget progress"><BudgetProgress report={data} /></Section>}
       <Upcoming />

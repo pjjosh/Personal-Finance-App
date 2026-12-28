@@ -27,6 +27,7 @@ export default function RootLayout() {
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Protected guard={Boolean(session)}>
               <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="insights" options={detailOptions} />
               <Stack.Screen name="sync-status" options={detailOptions} />
               <Stack.Screen name="export" options={detailOptions} />
               <Stack.Screen name="delete-data" options={detailOptions} />

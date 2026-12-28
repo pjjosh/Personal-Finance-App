@@ -1,10 +1,44 @@
 # Personal Finance App
 
-**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. **Home → Upcoming** shows estimates for confirmed schedules. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 12 setup](#iteration-12-setup).
+**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. **Home → Upcoming** shows estimates for confirmed schedules. **Home → Insights** shows monthly trends, category comparisons and recurring payment changes. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 13 setup](#iteration-13-setup).
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 13 setup
+
+### Hosted upgrade from Iteration 12
+
+1. From the repository root on your Mac, select Node 24 and preview the migration on the linked project.
+
+   ```sh
+   nvm use
+   npx --yes supabase@3.5.0 db push --remote --dry-run --skip-vault
+   ```
+
+2. Check the target is your existing hosted project and that only `20261227000900_insights.sql` is pending. If earlier migrations appear, review [Iteration 12 setup](#iteration-12-setup) before proceeding. Apply the migration and confirm the prompt.
+
+   ```sh
+   npx --yes supabase@3.5.0 db push --remote --skip-vault
+   ```
+
+   This adds one read-only function. Existing summaries are available immediately. No Edge Function deployment, secret changes, backfill or Plaid reauthorization is needed. Keep new Production linking disabled.
+3. Connect and unlock the paired iPhone. Keep the app installed and reuse your existing [Release configuration](#install-the-independent-iphone-release). Run the installer from the repository root.
+
+   ```sh
+   node scripts/install-iphone.mjs
+   ```
+
+4. Open **Home → Insights** online. Compare a completed month's posted spending, income, savings and rate against **Budget** for the same month. Open a category and check its posted total. Open a schedule if a payment change appears. Reopen a previously viewed range offline to check its saved timestamp.
+
+### Reading Insights
+
+- Choose 3M, 6M (default) or 12M. Tap a chart to inspect a month. The last slot is the profile's current calendar month at report time. A dot marks zero. A gap means no eligible posted activity or an unavailable rate. History can be incomplete near the beginning of an import or during a sync issue.
+- Averages use completed calendar months with values in the selected range. The rate average gives each available monthly rate equal weight. Changes compare adjacent completed months. Percentage changes require a positive baseline. Savings rate changes use percentage points.
+- Category changes always compare the two most recently completed months, ordered by absolute change. Open either month to inspect its transactions. Pending amounts on the detail screen are separate.
+- Recurring expenses show up to 20 recent changes in confirmed payments. The latest eligible payment must fall in the selected range. The preceding payment can predate it. Schedule exclusions and budget exclusions both suppress payments here. Amounts reflect posted charges and can vary with usage.
+- Each range is saved separately when viewed. Offline detail depends on which reports and recent transactions are saved. A refresh reads Supabase without triggering a bank import.
 
 ## Iteration 12 setup
 

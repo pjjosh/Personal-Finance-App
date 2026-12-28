@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 
-export type Dataset = 'accounts' | 'account' | 'budget' | 'balance' | 'recent' | 'diagnostics'
+export type Dataset = 'accounts' | 'account' | 'budget' | 'balance' | 'recent' | 'diagnostics' | 'insights'
   | 'upcoming' | 'streams' | 'stream' | 'activity' | 'detail' | 'category' | 'rules' | 'option' | 'link';
 export type Key = readonly [Dataset, ...(string | boolean | number | null)[]];
 export type Snapshot<T> = { data: T; fetchedAt: number };

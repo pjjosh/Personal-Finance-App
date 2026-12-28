@@ -13,8 +13,8 @@ import { DiskCache, type Dataset, type Key, type Snapshot } from './storage';
 type Reader<T> = (mode: ConnectionMode, signal: AbortSignal) => Promise<T>;
 const affected: Record<string, Dataset[]> = {
   budget: ['budget', 'category'],
-  recurring: ['upcoming', 'streams', 'stream', 'option'],
-  ledger: ['recent', 'activity', 'detail', 'category', 'rules', 'budget', 'upcoming', 'streams', 'stream', 'option'],
+  recurring: ['upcoming', 'streams', 'stream', 'option', 'insights'],
+  ledger: ['recent', 'activity', 'detail', 'category', 'rules', 'budget', 'upcoming', 'streams', 'stream', 'option', 'insights'],
 };
 
 export class FinanceSession {
