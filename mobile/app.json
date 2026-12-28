@@ -5,16 +5,33 @@
     "scheme": "personalfinance",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      ["expo-local-authentication", {
-        "faceIDPermission": "Unlock Personal Finance on this iPhone."
-      }]
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock Finly on this iPhone."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#142E27",
+          "image": "./assets/finly-splash-mark.png",
+          "imageWidth": 160,
+          "resizeMode": "contain"
+        }
+      ]
     ],
     "ios": {
-      "bundleIdentifier": "com.pranav-j4.personal-finance"
-    }
+      "bundleIdentifier": "com.pranav-j4.personal-finance",
+      "infoPlist": {
+        "CFBundleDisplayName": "Finly",
+        "NSFaceIDUsageDescription": "Unlock Finly on this iPhone."
+      }
+    },
+    "icon": "./assets/finly-icon.png"
   }
 }
