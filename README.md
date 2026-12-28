@@ -1,12 +1,27 @@
-# Personal Finance App
+# Finly
 
-**Transactions** shows the connected ledger. Search merchants, filter by account, category, date, status or transfers, and open an entry to review or edit it. **Budget spending** includes eligible expenses and refunds in your reporting currency. Use **Posted** or **Pending** to separate them. Offline results are read-only and limited to the last saved 90 days and at most 5,000 entries.
+**Activity** shows the connected ledger. Search merchants, filter by account, category, date, status or transfers, and open an entry to review or edit it. **Budget spending** includes eligible expenses and refunds in your reporting currency. Use **Posted** or **Pending** to separate them. Offline results are read-only and limited to the last saved 90 days and at most 5,000 entries.
 
-**Home** shows up to five recent transactions, monthly metrics, budget progress and upcoming confirmed schedules. **Home → Insights** shows monthly trends, category comparisons and recurring payment changes. **Home** and **Accounts** show connected net worth. Tap an account to see balance history and open its transactions. Retirement and brokerage accounts show holdings and investment activity separately. Iteration 13.1 uses the existing [Iteration 13 setup](#iteration-13-setup).
+**Home** shows up to five recent transactions, monthly metrics, budget progress and upcoming confirmed schedules. **Home → Insights** shows monthly trends, category comparisons and recurring payment changes. **Home** and **Accounts** show connected net worth. Tap an account to see balance history and open its transactions. Retirement and brokerage accounts show holdings and investment activity separately.
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 13.2 iPhone update
+
+For an existing Iteration 13 installation, update in place. The name, icon, splash screen and appearance support require a native rebuild. Keep the app installed and retain the existing signing team and [Release configuration](#install-the-independent-iphone-release). Connect and unlock the paired iPhone. From the repository root run
+
+```sh
+nvm use
+(cd mobile && npm ci)
+if [ -d mobile/ios/PersonalFinance ]; then node scripts/sync-ios-brand.mjs; fi
+node scripts/install-iphone.mjs
+```
+
+The one-time sync generates assets in a temporary directory and copies only the branding resources and three Info.plist values into an existing project. Skip the sync for a fresh checkout without an iOS project. The installer generates it. Avoid a clean prebuild. Expo's project name stays `Personal Finance` so the Xcode workspace and scheme remain `PersonalFinance`. The explicit iOS display name override to **Finly** is intentional.
+
+Check the Home Screen icon, launch Finly, then try **Settings → Appearance**. System follows the iPhone. Light and Dark should persist after reopening. Check the five tabs, an existing transaction in **Activity**, and Face ID if enabled. There is no database migration, account relinking or hosted deployment for this update. To match the optional hosted email branding, set the sender name to Finly and use the local [magic link template](supabase/templates/magic_link.html) with the subject “Sign in to Finly”. Keep the current redirect URLs and authentication settings.
 
 ## Iteration 13 setup
 
@@ -111,7 +126,7 @@ Use a disposable local stack and [run the checks](#run-the-checks). Use Sandbox 
    node scripts/install-iphone.mjs
    ```
 
-4. Open Home while online. Check **Settings → Sync status**, **Accounts** and **Transactions**. Check **Offline copies** for saved timestamps. If a view is still loading, use **Refresh status** after the first reads finish. In airplane mode, quit and reopen with the same restorable session. Check saved timestamps, transaction details and read-only controls. Turn airplane mode off and confirm the screens refresh. Use the existing Chase connection without making test edits.
+4. Open Home while online. Check **Settings → Sync status**, **Accounts** and **Activity**. Check **Offline copies** for saved timestamps. If a view is still loading, use **Refresh status** after the first reads finish. In airplane mode, quit and reopen with the same restorable session. Check saved timestamps, transaction details and read-only controls. Turn airplane mode off and confirm the screens refresh. Use the existing Chase connection without making test edits.
 
 ### Offline behavior
 
@@ -151,7 +166,7 @@ Use a disposable local Supabase database and the [local checks](#run-the-checks)
 
 ### Using recurring activity
 
-- Review suggestions for subscriptions, bills, rent, paychecks and outgoing transfers. The detector uses original merchant or description, account, currency, direction, timing and amounts. Short histories, changing descriptions and irregular amounts can leave a schedule undetected. Open an eligible posted entry under **Transactions → Set up recurring activity** to create one manually.
+- Review suggestions for subscriptions, bills, rent, paychecks and outgoing transfers. The detector uses original merchant or description, account, currency, direction, timing and amounts. Short histories, changing descriptions and irregular amounts can leave a schedule undetected. Open an eligible posted entry under **Activity → Set up recurring activity** to create one manually.
 - **Confirmed** lists your schedules. Open one to change its display name or frequency, dismiss it or exclude an individual match. Save schedule changes before confirming. **Dismissed → Restore for review** brings back a rejected schedule. Open a history row to inspect the connected transaction.
 - Home shows up to five estimates. **Upcoming** lists the next 30 calendar days in the profile timezone. Amounts use the median of up to three recent posted matches. Pending activity matching the account, currency, original name, exact amount and expected date within three days marks the existing estimate pending. Missed schedules stop projecting after a three-day grace period until another match arrives.
 - Estimates never create payments or change spending, savings, budgets or net worth. Excluding an occurrence from a schedule leaves budget inclusion unchanged. Card payments and transfers appear only as outgoing transfers.
@@ -275,7 +290,7 @@ With the local stack running, apply `npx --yes supabase@3.5.0 migration up --loc
 - The current month follows the profile timezone. The ledger date assigns each transaction to a calendar month. Totals use the profile currency and active, visible connected accounts in the selected environment.
 - Use **Create budget** or **Edit budget** to allocate targets to Fixed, Flexible or Goals. **Copy previous month** is available when the previous month has a plan and the selected month is empty of targets. There is no automatic rollover. Deleting a budget preserves all transactions.
 - Posted income less net posted spending gives savings. The savings rate is unavailable when income is zero or negative. Unallocated budget is posted income less all targets. Pending expenses count toward commitments and remaining amounts. Positive expenses reduce spending in their recorded category.
-- **Unbudgeted** includes spending without a target. Tap a category to open contributing transactions. Use **Exclude from budget and savings** on a connected transaction to omit it from totals. To restore it, open **Transactions** and turn the switch off.
+- **Unbudgeted** includes spending without a target. Tap a category to open contributing transactions. Use **Exclude from budget and savings** on a connected transaction to omit it from totals. To restore it, open **Activity** and turn the switch off.
 - Saving requires a connection. If a save fails, retry with the draft intact or cancel to reload the current version. Budget targets never change during transaction synchronization.
 
 ## Iteration 6 setup
@@ -297,7 +312,7 @@ The simulator uses local Supabase Auth. Choose an existing user in [local Studio
    ```
 
 2. For existing imports, run [backfill_ledger.sql](supabase/snippets/backfill_ledger.sql) in local Studio's SQL editor. It processes the worker's configured environment in batches of 250 within one transaction. It is safe to repeat. The final count for `missing_category` should be zero. Unclassified entries can still need manual review. A new import is classified during sync.
-3. Run the app against local Supabase. Open **Transactions**, save a note and a category, refresh and reopen the entry. Choose **Automatic** to clear an override. Create a rule from an entry, change its priority and disable it. Check **Needs review** for a suggested transfer and confirm or reject it. Verify that edits survive a subsequent Sandbox sync.
+3. Run the app against local Supabase. Open **Activity**, save a note and a category, refresh and reopen the entry. Choose **Automatic** to clear an override. Create a rule from an entry, change its priority and disable it. Check **Needs review** for a suggested transfer and confirm or reject it. Verify that edits survive a subsequent Sandbox sync.
 
 ### Existing hosted installation
 
@@ -347,9 +362,9 @@ npx expo run:ios
 
 For a physical iPhone, connect it to the same network as the Mac, set `EXPO_PUBLIC_SUPABASE_URL` to the Mac’s LAN IP on port `54321`, and run `npx expo run:ios --device`. Xcode may ask you to select a signing team. Expo Go cannot register this app's callback scheme.
 
-On the sign-in screen, enter the owner's email and request a link. Open the message in Mailpit (local port `54324`) and open the link in the simulator or on the iPhone that requested it. If iOS asks to open Personal Finance, tap **Open**. For a physical iPhone, open Mailpit using the Mac's LAN IP and replace the loopback host in the verification link with the Mac's LAN IP if needed. Keep the link's path and query intact.
+On the sign-in screen, enter the owner's email and request a link. Open the message in Mailpit (local port `54324`) and open the link in the simulator or on the iPhone that requested it. If iOS asks to open Finly, tap **Open**. For a physical iPhone, open Mailpit using the Mac's LAN IP and replace the loopback host in the verification link with the Mac's LAN IP if needed. Keep the link's path and query intact.
 
-After sign-in, check **Home**, **Transactions** and **Accounts**. A fresh local account has no financial records. Start the local functions for connected reads. After a Sandbox import, open a transaction, edit its note and confirm the saved value survives a relaunch. Use **Settings → Sign out** to return to sign-in.
+After sign-in, check **Home**, **Activity** and **Accounts**. A fresh local account has no financial records. Start the local functions for connected reads. After a Sandbox import, open a transaction, edit its note and confirm the saved value survives a relaunch. Use **Settings → Sign out** to return to sign-in.
 
 ## Connect a Plaid Sandbox institution
 
@@ -357,7 +372,7 @@ After sign-in, check **Home**, **Transactions** and **Accounts**. A fresh local 
 2. If `supabase/functions/.env` is missing, copy it from `supabase/functions/.env.example`. Fill in `PLAID_CLIENT_ID` and `PLAID_SECRET` from the Plaid Dashboard's Sandbox credentials. If `PLAID_ITEM_ENCRYPTION_KEY` is empty, generate a key with `openssl rand -base64 32` and set it there. Retain the key for as long as the linked Items are in use. Keep this file in the server workspace.
 3. Keep `PLAID_ENV=sandbox` and `PLAID_PRODUCTION_LINKING_ENABLED=false`. Restart the local stack once with `npx --yes supabase@3.5.0 stop` then `npx --yes supabase@3.5.0 start` to load the email template and server secrets. Default stop preserves the local database. Keep the Mac configuration in `mobile/.env.local` pointed at `http://127.0.0.1:54321`. Use an environment override for a physical phone on the LAN.
 4. In a Mac terminal at the repository root, use Node 24 and run `node scripts/link.mjs connect`. Enter the owner's email and the code from Mailpit on port 54324. For an existing institution run `node scripts/link.mjs reauth` instead. The browser opens automatically. Use **only Plaid test credentials**. Choose First Platypus Bank or Chase for simulated OAuth, use `user_good` and `pass_good`, and follow the Sandbox hints for any code. Finish without saving a phone number.
-5. Wait for completion. Reopen **Accounts** and **Transactions**. Try `node scripts/link.mjs status` after a terminal interruption. Test cancellation and reauthentication and verify that the Item count remains unchanged. With a webhook configured, verify a signed completion in Studio. Test closing the terminal and finishing in the browser without a webhook in local Sandbox. See [recovery queries](docs/chase.md#recovery-and-verification).
+5. Wait for completion. Reopen **Accounts** and **Activity**. Try `node scripts/link.mjs status` after a terminal interruption. Test cancellation and reauthentication and verify that the Item count remains unchanged. With a webhook configured, verify a signed completion in Studio. Test closing the terminal and finishing in the browser without a webhook in local Sandbox. See [recovery queries](docs/chase.md#recovery-and-verification).
 
 ## Install the independent iPhone Release
 

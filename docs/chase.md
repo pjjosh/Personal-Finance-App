@@ -24,7 +24,7 @@ Keep public signup and anonymous sign-in disabled. Use the confirmed owner accou
 The dedicated Gmail account sends sign-in links. It does not need a Supabase user account. To configure or restore delivery, use these settings.
 
 1. Enable two-step verification for the sender and generate a [Google App Password](https://support.google.com/accounts/answer/185833). Enter it only in the Supabase SMTP password field. Keep credentials out of source control, mobile configuration and logs.
-2. In Supabase **Authentication → SMTP**, enable [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp). Use the dedicated address as both sender and username, `Personal Finance` as sender name, and [`smtp.gmail.com` on port `587` with STARTTLS](https://support.google.com/mail/answer/7104828). Set the minimum interval to 60 seconds.
+2. In Supabase **Authentication → SMTP**, enable [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp). Use the dedicated address as both sender and username, `Finly` as sender name, and [`smtp.gmail.com` on port `587` with STARTTLS](https://support.google.com/mail/answer/7104828). Set the minimum interval to 60 seconds.
 3. In **Authentication → Rate Limits**, verify the [project email limit](https://supabase.com/docs/guides/auth/rate-limits) is **60 per hour**. Mac and iPhone sign-ins share it. Verify delivery with the next intended sign-in.
 
 If mail is missing, check spam and Supabase Auth logs for delivery errors or rate limits. Wait at least 60 seconds between requests. If the hourly quota is exhausted, wait for capacity to return. A separate `status --hosted` also requests an email.
