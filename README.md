@@ -1,6 +1,8 @@
 # Personal Finance App
 
-**Budget** and the monthly metrics on **Home** use connected transactions. Open **Accounts or Transactions → View connected activity** for synchronized transactions, reviews, category rules and durable edits. **Home** and **Accounts** show connected net worth. Tap a connected account to see its balance history. Retirement and brokerage accounts also show holdings and activity. **Home → Upcoming** shows estimates for confirmed schedules. **Home → Insights** shows monthly trends, category comparisons and recurring payment changes. The main Transactions feed, sample accounts, recent and upcoming sample activity remain separate. See [Iteration 13 setup](#iteration-13-setup).
+**Transactions** shows the connected ledger. Search merchants, filter by account, category, date, status or transfers, and open an entry to review or edit it. **Budget spending** includes eligible expenses and refunds in your reporting currency. Use **Posted** or **Pending** to separate them. Offline results are read-only and limited to the last saved 90 days and at most 5,000 entries.
+
+**Home** shows up to five recent transactions, monthly metrics, budget progress and upcoming confirmed schedules. **Home → Insights** shows monthly trends, category comparisons and recurring payment changes. **Home** and **Accounts** show connected net worth. Tap an account to see balance history and open its transactions. Retirement and brokerage accounts show holdings and investment activity separately. Iteration 13.1 uses the existing [Iteration 13 setup](#iteration-13-setup).
 
 **The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
@@ -109,7 +111,7 @@ Use a disposable local stack and [run the checks](#run-the-checks). Use Sandbox 
    node scripts/install-iphone.mjs
    ```
 
-4. Open Home while online. Check **Settings → Sync status**, **Accounts** and **View connected activity**. Check **Offline copies** for saved timestamps. If a view is still loading, use **Refresh status** after the first reads finish. In airplane mode, quit and reopen with the same restorable session. Check saved timestamps, transaction details and read-only controls. Turn airplane mode off and confirm the screens refresh. Use the existing Chase connection without making test edits.
+4. Open Home while online. Check **Settings → Sync status**, **Accounts** and **Transactions**. Check **Offline copies** for saved timestamps. If a view is still loading, use **Refresh status** after the first reads finish. In airplane mode, quit and reopen with the same restorable session. Check saved timestamps, transaction details and read-only controls. Turn airplane mode off and confirm the screens refresh. Use the existing Chase connection without making test edits.
 
 ### Offline behavior
 
@@ -149,7 +151,7 @@ Use a disposable local Supabase database and the [local checks](#run-the-checks)
 
 ### Using recurring activity
 
-- Review suggestions for subscriptions, bills, rent, paychecks and outgoing transfers. The detector uses original merchant or description, account, currency, direction, timing and amounts. Short histories, changing descriptions and irregular amounts can leave a schedule undetected. Open an eligible posted entry under **View connected activity → Set up recurring activity** to create one manually.
+- Review suggestions for subscriptions, bills, rent, paychecks and outgoing transfers. The detector uses original merchant or description, account, currency, direction, timing and amounts. Short histories, changing descriptions and irregular amounts can leave a schedule undetected. Open an eligible posted entry under **Transactions → Set up recurring activity** to create one manually.
 - **Confirmed** lists your schedules. Open one to change its display name or frequency, dismiss it or exclude an individual match. Save schedule changes before confirming. **Dismissed → Restore for review** brings back a rejected schedule. Open a history row to inspect the connected transaction.
 - Home shows up to five estimates. **Upcoming** lists the next 30 calendar days in the profile timezone. Amounts use the median of up to three recent posted matches. Pending activity matching the account, currency, original name, exact amount and expected date within three days marks the existing estimate pending. Missed schedules stop projecting after a three-day grace period until another match arrives.
 - Estimates never create payments or change spending, savings, budgets or net worth. Excluding an occurrence from a schedule leaves budget inclusion unchanged. Card payments and transfers appear only as outgoing transfers.
@@ -218,7 +220,7 @@ The hosted project has both investment migrations and the four updated Edge Func
    ```
 
 2. Sign in with the local owner email and Mailpit code. Use **only Sandbox credentials** in the browser. Select a previously unlinked institution supporting Investments. Try a simulated Fidelity retirement account or Charles Schwab brokerage account where available. A [custom Sandbox user](https://plaid.com/docs/investments/#testing-investments) with a 401(k) and brokerage account also works. The existing duplicate-institution protection still applies. Reauthentication preserves the original product.
-3. Run the [local iPhone build](#run-the-iphone-app-locally) against the same stack. After discovery, allow a few minutes for the two imports. Open **Accounts → Sandbox connections** and tap the retirement or investment account above the sample section. Check market values, fractional units, optional cost basis and older activity. **Reload account** reads Supabase. Holdings and activity show separate sync times.
+3. Run the [local iPhone build](#run-the-iphone-app-locally) against the same stack. After discovery, allow a few minutes for the two imports. Open **Accounts → Sandbox connections** and tap the retirement or investment account. Check market values, fractional units, optional cost basis and older activity. **Reload account** reads Supabase. Holdings and activity show separate sync times.
 4. For automatic updates, configure the [Sandbox webhook](#receive-sandbox-webhooks). Initial import and a single delayed history check also work without a tunnel. A local administrator can retry a specific Item with `select private.queue_sandbox_sync('ITEM_UUID'::uuid);` using the internal UUID below. Renew expired access with `node scripts/link.mjs reauth` and select the existing connection.
 
 ```sql
@@ -273,7 +275,7 @@ With the local stack running, apply `npx --yes supabase@3.5.0 migration up --loc
 - The current month follows the profile timezone. The ledger date assigns each transaction to a calendar month. Totals use the profile currency and active, visible connected accounts in the selected environment.
 - Use **Create budget** or **Edit budget** to allocate targets to Fixed, Flexible or Goals. **Copy previous month** is available when the previous month has a plan and the selected month is empty of targets. There is no automatic rollover. Deleting a budget preserves all transactions.
 - Posted income less net posted spending gives savings. The savings rate is unavailable when income is zero or negative. Unallocated budget is posted income less all targets. Pending expenses count toward commitments and remaining amounts. Positive expenses reduce spending in their recorded category.
-- **Unbudgeted** includes spending without a target. Tap a category to open contributing transactions. Use **Exclude from budget and savings** on a connected transaction to omit it from totals. To restore it, open **View connected activity** and turn the switch off.
+- **Unbudgeted** includes spending without a target. Tap a category to open contributing transactions. Use **Exclude from budget and savings** on a connected transaction to omit it from totals. To restore it, open **Transactions** and turn the switch off.
 - Saving requires a connection. If a save fails, retry with the draft intact or cancel to reload the current version. Budget targets never change during transaction synchronization.
 
 ## Iteration 6 setup
@@ -295,7 +297,7 @@ The simulator uses local Supabase Auth. Choose an existing user in [local Studio
    ```
 
 2. For existing imports, run [backfill_ledger.sql](supabase/snippets/backfill_ledger.sql) in local Studio's SQL editor. It processes the worker's configured environment in batches of 250 within one transaction. It is safe to repeat. The final count for `missing_category` should be zero. Unclassified entries can still need manual review. A new import is classified during sync.
-3. Run the app against local Supabase. Open **View connected activity**, save a note and a category, refresh and reopen the entry. Choose **Automatic** to clear an override. Create a rule from an entry, change its priority and disable it. Check **Needs review** for a suggested transfer and confirm or reject it. Verify that edits survive a subsequent Sandbox sync.
+3. Run the app against local Supabase. Open **Transactions**, save a note and a category, refresh and reopen the entry. Choose **Automatic** to clear an override. Create a rule from an entry, change its priority and disable it. Check **Needs review** for a suggested transfer and confirm or reject it. Verify that edits survive a subsequent Sandbox sync.
 
 ### Existing hosted installation
 
@@ -329,7 +331,7 @@ If you already have an Iteration 0 stack running, stop and restart it to load th
 
 Open local Studio and go to **Authentication → Users**. Add a user with an email address you can recognize and mark the address confirmed. If Studio requires a password to create the user, use a randomly generated one. The app signs in using links. Public registration is disabled. Supabase creates the owner's profile and default categories automatically.
 
-Local sign-in and sample screens use Mailpit and require no hosted Supabase project or Plaid credentials.
+Local sign-in uses Mailpit and requires no hosted Supabase project or Plaid credentials.
 
 ## Run the iPhone app locally
 
@@ -347,7 +349,7 @@ For a physical iPhone, connect it to the same network as the Mac, set `EXPO_PUBL
 
 On the sign-in screen, enter the owner's email and request a link. Open the message in Mailpit (local port `54324`) and open the link in the simulator or on the iPhone that requested it. If iOS asks to open Personal Finance, tap **Open**. For a physical iPhone, open Mailpit using the Mac's LAN IP and replace the loopback host in the verification link with the Mac's LAN IP if needed. Keep the link's path and query intact.
 
-After sign-in, open a sample account from **Home**. Try editing a sample transaction and check that the sample feed updates while the connected budget stays unchanged. Relaunch the app to check that the session persists and the sample transaction resets, then use **Settings → Sign out** to return to sign-in.
+After sign-in, check **Home**, **Transactions** and **Accounts**. A fresh local account has no financial records. Start the local functions for connected reads. After a Sandbox import, open a transaction, edit its note and confirm the saved value survives a relaunch. Use **Settings → Sign out** to return to sign-in.
 
 ## Connect a Plaid Sandbox institution
 
@@ -355,7 +357,7 @@ After sign-in, open a sample account from **Home**. Try editing a sample transac
 2. If `supabase/functions/.env` is missing, copy it from `supabase/functions/.env.example`. Fill in `PLAID_CLIENT_ID` and `PLAID_SECRET` from the Plaid Dashboard's Sandbox credentials. If `PLAID_ITEM_ENCRYPTION_KEY` is empty, generate a key with `openssl rand -base64 32` and set it there. Retain the key for as long as the linked Items are in use. Keep this file in the server workspace.
 3. Keep `PLAID_ENV=sandbox` and `PLAID_PRODUCTION_LINKING_ENABLED=false`. Restart the local stack once with `npx --yes supabase@3.5.0 stop` then `npx --yes supabase@3.5.0 start` to load the email template and server secrets. Default stop preserves the local database. Keep the Mac configuration in `mobile/.env.local` pointed at `http://127.0.0.1:54321`. Use an environment override for a physical phone on the LAN.
 4. In a Mac terminal at the repository root, use Node 24 and run `node scripts/link.mjs connect`. Enter the owner's email and the code from Mailpit on port 54324. For an existing institution run `node scripts/link.mjs reauth` instead. The browser opens automatically. Use **only Plaid test credentials**. Choose First Platypus Bank or Chase for simulated OAuth, use `user_good` and `pass_good`, and follow the Sandbox hints for any code. Finish without saving a phone number.
-5. Wait for completion. Reopen **Accounts** and **View connected activity**. Try `node scripts/link.mjs status` after a terminal interruption. Test cancellation and reauthentication and verify that the Item count remains unchanged. With a webhook configured, verify a signed completion in Studio. Test closing the terminal and finishing in the browser without a webhook in local Sandbox. See [recovery queries](docs/chase.md#recovery-and-verification).
+5. Wait for completion. Reopen **Accounts** and **Transactions**. Try `node scripts/link.mjs status` after a terminal interruption. Test cancellation and reauthentication and verify that the Item count remains unchanged. With a webhook configured, verify a signed completion in Studio. Test closing the terminal and finishing in the browser without a webhook in local Sandbox. See [recovery queries](docs/chase.md#recovery-and-verification).
 
 ## Install the independent iPhone Release
 

@@ -13,7 +13,7 @@ Use this procedure for a login or consent warning on the existing connection. Le
 1. From the repository root on the Mac, use the Node version in `.nvmrc` and run `node scripts/link.mjs reauth --hosted`.
 2. Enter the owner's email, keep Terminal open and click the newest sign-in link on that Mac within five minutes.
 3. Verify `Plaid production`, select the existing connection if prompted and type `REAUTH CHASE`. Renew access directly with Chase in the browser.
-4. Wait for completion. Reopen **Accounts → View connected activity** on the iPhone. Update mode reuses the encrypted Item and sync cursor, refreshes account details and queues a sync.
+4. Wait for completion. Reopen **Transactions** on the iPhone. Update mode reuses the encrypted Item and sync cursor, refreshes account details and queues a sync.
 
 If the Item was revoked or deleted, update mode cannot restore it. Stop and [check the connection state](#recovery-and-verification) before considering a replacement. Never use `connect` to retry an uncertain exchange.
 

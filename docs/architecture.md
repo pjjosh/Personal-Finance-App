@@ -1566,7 +1566,7 @@ The hosted project has both financial intelligence migrations and the authentica
 * Postgres serializes owner edits and sync writes on the profile row. The service-only sync wrapper runs ordered provider writes, reconciles explicit pending references, classifies activity and matches transfers in the same database transaction as cursor advancement.
 * The private provider adapter maps stored signals to category keys and cashflow evidence. Rules are scoped by owner and environment. Original merchant or description matches use normalized literal text. Priority, creation time and ID break ties in ascending order.
 * Transfers and card payments use exact minor units, account types, evidence and a three-day window. A stable group uses the outgoing transaction ID. Rejections persist, and inconsistent manual pairs are flagged for review.
-* The authenticated `ledger-actions` Edge Function checks identity, environment and edit versions before applying owner changes through restricted database functions. The iPhone reads the paginated `connected_ledger` view with caller RLS. Connected screens are separate from sample activity.
+* The authenticated `ledger-actions` Edge Function checks identity, environment and edit versions before applying owner changes through restricted database functions. The iPhone reads the paginated `connected_ledger` view with caller RLS.
 
 ---
 
@@ -1613,7 +1613,7 @@ Recurring transactions. See [setup and rollout](../README.md#iteration-10-setup)
 * Suggestions group original normalized merchant or description by owner, provider, account, currency and flow. Weekly, biweekly, monthly and quarterly schedules require at least three observations, semimonthly schedules four and annual schedules two with closer amount agreement. Calendar projections preserve month ends. Only outgoing transfers qualify, including card payments. Refunds, conflicts, unresolved transfer candidates and investment activity stay out.
 * The authenticated `recurring-actions` Edge Function validates owner, mode and edit versions. The owner can confirm, dismiss, restore, rename or change the frequency of a stream, exclude or restore an occurrence, and start a schedule from an eligible posted transaction. Explicit decisions survive reprocessing.
 * Caller-RLS views provide visible streams, transaction options and paged evidence. `get_recurring_overview` returns candidate counts and a bounded 30-day forecast for confirmed schedules in the profile timezone. Matching pending activity marks an estimate pending. No schedule writes to the financial ledger, budget summaries or balances.
-* Home displays the first five upcoming estimates. Protected screens under Home and Connected activity provide review, editing and history. Sample activity remains separate.
+* Home displays the first five upcoming estimates. Protected screens under Home and Transactions provide review, editing and history.
 
 ---
 
@@ -1647,6 +1647,14 @@ Insights. See [setup and rollout](../README.md#iteration-13-setup).
 * Category comparisons use net posted spending from the last two closed calendar months. Both months require observed activity. Each category links to either month's existing Budget detail. Changes to historical classifications and visibility flow through the existing summary triggers.
 * For confirmed expense streams, the report compares the two latest eligible posted charges through the profile date. It omits excluded occurrences, budget exclusions and refunds. The latest payment must be in range. The baseline search extends 13 months before the range to accommodate annual schedules. The report returns up to 20 changed streams in reverse payment date order.
 * The protected Insights screen opens from Home. The iPhone calculates differences and averages with BigInt, displays the open month separately and excludes it from monthly comparisons and averages. Each visited range uses the encrypted owner and environment scoped cache. Ledger and recurring changes invalidate those reports. No new financial state or external AI service is involved.
+
+---
+
+## Iteration 13.1
+
+Home previews the first five connected ledger rows. Transactions, budget categories, recurring activity and linked transfers open the same authenticated detail screen. Fixtures live only in mobile tests.
+
+The Transactions tab filters and counts rows before paging by descending date and ID. Budget spending uses expenses from `budget_entries` in the profile currency. The encrypted recent snapshot supplies the same filters offline within its saved window. Searches and individual result pages stay in memory. Provider changes reset the feed and invalidate views restored under the previous mode.
 
 ---
 
