@@ -25,20 +25,23 @@ export function Amount({ children, variant = 'rowValue', stacked }: {
   return <Text style={[styles[variant], stacked && styles.stackedValue]}>{children}</Text>;
 }
 
-export function Screen({ title, subtitle, children, detail = false, branded = false }: {
-  title: string; subtitle?: string; children: ReactNode; detail?: boolean; branded?: boolean;
+export function Screen({ title, subtitle, children, detail = false, branded = false, core = false, action }: {
+  title: string; subtitle?: string; children: ReactNode; detail?: boolean; branded?: boolean; core?: boolean; action?: ReactNode;
 }) {
   const { online } = useFinance();
   const { styles } = useTheme();
   return (
     <SafeAreaView edges={detail ? ['bottom', 'left', 'right'] : ['top', 'left', 'right']} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <View style={branded && styles.brandedHeading}>
-          {branded && <BrandMark />}
-          <View style={styles.heading}>
-            <AppText accessibilityRole="header" variant="title">{title}</AppText>
-            {subtitle && <AppText variant="muted">{subtitle}</AppText>}
-          </View>
+      <ScrollView contentContainerStyle={[styles.content, core && styles.coreContent]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <View style={styles.heading}>
+          {branded || action ? <View style={styles.sectionHeading}>
+            <View style={styles.brandedHeading}>
+              {branded && <BrandMark />}
+              <AppText accessibilityRole="header" variant="title">{title}</AppText>
+            </View>
+            {action}
+          </View> : <AppText accessibilityRole="header" variant="title">{title}</AppText>}
+          {subtitle && <AppText variant="muted">{subtitle}</AppText>}
         </View>
         {!online && <StatusBadge>Offline · Saved data only. Changes require a connection.</StatusBadge>}
         {children}
@@ -149,12 +152,14 @@ export function Metric({ label, value }: { label: string; value: string }) {
   </View>;
 }
 
-export function Progress({ label, basisPoints }: { label: string; basisPoints: number }) {
+export function Progress({ label, basisPoints, over = false, thin = false }: {
+  label: string; basisPoints: number; over?: boolean; thin?: boolean;
+}) {
   const { styles } = useTheme();
   const bounded = Math.min(10_000, Math.max(0, basisPoints));
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
-    accessibilityValue={{ text: `${Math.round(basisPoints / 100)}%` }} style={styles.track}>
-    <View style={[styles.fill, { width: `${bounded / 100}%` }]} />
+    accessibilityValue={{ text: `${Math.round(basisPoints / 100)}%` }} style={[styles.track, thin && styles.thinTrack]}>
+    <View style={[styles.fill, over && styles.overFill, { width: `${bounded / 100}%` }]} />
   </View>;
 }
 

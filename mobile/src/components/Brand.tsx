@@ -4,9 +4,9 @@ import Svg, { G, Path } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius } from '../theme/styles';
 
-export function BrandMark() {
+export function BrandMark({ size = 36 }: { size?: number }) {
   return <Image source={require('../../assets/finly-icon.png')} accessible={false}
-    style={{ width: 36, height: 36, borderRadius: radius.small }} />;
+    style={{ width: size, height: size, borderRadius: size > 40 ? radius.control : radius.small }} />;
 }
 
 // Outlined lettering from the approved wordmark. No custom font is needed.
@@ -28,6 +28,28 @@ export function Wordmark() {
 }
 
 const paths = {
+  utilities: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.1',
+  search: 'M15.5 15.5 21 21M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
+  filters: 'M3 6h18M3 12h18M3 18h18M8 3v6m8 0v6m-5 0v6',
+  groceries: 'M2 3h3l2.5 12h12l2-9h-15m2 13a1 1 0 1 0 2 0 1 1 0 1 0-2 0m7 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
+  coffee: 'M3 5h13v8a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zm13 2h2a3 3 0 0 1 0 6h-2M2 21h20',
+  other: 'M5 12h.1m7 0h.1m7 0h.1',
+  income: 'M3 6h18v13H3zm5 6h8M12 9v6M8 6V3h8v3',
+  calendar: 'M3 5h18v16H3zm4-2v4m10-4v4M3 10h18',
+  previous: 'M15 5l-7 7 7 7',
+  dining: 'M5 3v6a3 3 0 0 0 6 0V3m-3 0v18m10-18c-3 2-4 7-2 10h3v8',
+  transport: 'M3 10l2-5h14l2 5v7H3zm0 3h18m-15 4v3m12-3v3M6 14h1m10 0h1',
+  check: 'M4 12l5 5L20 6',
+  bank: 'M3 9l9-6 9 6M4 20h16M6 10v7m6-7v7m6-7v7',
+  sync: 'M20 7a9 9 0 0 0-15 1m-2-5v5h5m-4 9a9 9 0 0 0 15-1m2 5v-5h-5',
+  theme: 'M20 15A9 9 0 1 1 9 4a8 8 0 0 0 11 11z',
+  face: 'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M8 10v1m8-1v1m-8 4q4 4 8 0M12 9v4',
+  download: 'M12 3v12m-5-5 5 5 5-5M3 17v4h18v-4',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  trash: 'M4 6h16m-14 0 1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
+  logout: 'M10 3H4v18h6m3-5 4-4-4-4m4 4h6',
+  target: 'M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4 8-8m-4 0h4v4',
+
   home: 'M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z',
   activity: 'M3 7h16m-4-4 4 4-4 4M21 17H5m4-4-4 4 4 4',
   budget: 'M4 20V11m5 9V4m6 16v-7m5 7V7',
