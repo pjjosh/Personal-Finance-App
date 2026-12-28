@@ -4,8 +4,6 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useFinance } from '../connect/FinanceProvider';
-import { accounts, categories } from '../fixtures/data';
-import { money, percent, shortDate, type DemoTransaction } from '../fixtures/model';
 
 export const palette = {
   background: '#f4f5ef',
@@ -112,23 +110,6 @@ export function Row({ title, subtitle, value, badge, href }: {
   return <View style={[styles.row, stacked && styles.stackedRow]}>{contents}</View>;
 }
 
-export function TransactionRow({ transaction }: { transaction: DemoTransaction }) {
-  const account = accounts.find(({ id }) => id === transaction.accountId);
-  const category = transaction.cashflow === 'transfer' ? 'Transfer'
-    : transaction.cashflow === 'investment' ? 'Investment'
-      : transaction.refundFor ? 'Refund'
-        : categories[transaction.category];
-  return (
-    <Row
-      title={transaction.merchant}
-      subtitle={[shortDate(transaction.date), account?.name, category].filter(Boolean).join(' · ')}
-      badge={transaction.pending ? 'Pending' : undefined}
-      value={money(transaction.amount, true)}
-      href={{ pathname: '/transaction/[id]', params: { id: transaction.id } }}
-    />
-  );
-}
-
 export function Metric({ label, value }: { label: string; value: string }) {
   const stacked = useWindowDimensions().fontScale >= 1.35;
   return (
@@ -146,7 +127,7 @@ export function Progress({ label, basisPoints }: { label: string; basisPoints: n
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={label}
-      accessibilityValue={{ text: percent(basisPoints) }}
+      accessibilityValue={{ text: `${Math.round(basisPoints / 100)}%` }}
       style={styles.track}
     >
       <View style={[styles.fill, { width: `${bounded / 100}%` }]} />

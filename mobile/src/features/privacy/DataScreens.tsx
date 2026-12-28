@@ -34,7 +34,7 @@ export function ExportScreen() {
     }
   }
 
-  return <Screen detail title="Export data" subtitle="Downloads connected data from Supabase. Sample activity stays on this phone.">
+  return <Screen detail title="Export data" subtitle="Downloads connected data from Supabase.">
     <Card>
       <Text style={styles.body}>Files contain sensitive financial information and are unencrypted. Save only to a trusted destination.</Text>
       <Row title="Transactions" subtitle="All visible connected activity, including pending entries. Signed amounts are in minor units." />

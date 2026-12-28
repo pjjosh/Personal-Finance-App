@@ -11,19 +11,6 @@ export type TransactionEdit = {
 
 export type DemoTransaction = Transaction & { edit?: TransactionEdit; linkedTransferId?: string };
 
-const wholeDollars = new Intl.NumberFormat('en-US');
-const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-
-export function money(cents: number, showPositive = false) {
-  const absolute = Math.abs(cents);
-  const sign = cents < 0 ? '−' : showPositive && cents > 0 ? '+' : '';
-  return `${sign}$${wholeDollars.format(Math.trunc(absolute / 100))}.${String(absolute % 100).padStart(2, '0')}`;
-}
-
-export function shortDate(date: string) {
-  return dateLabel.format(new Date(`${date}T00:00:00Z`));
-}
-
 export function demoTransactions(edits: Readonly<Record<string, TransactionEdit>>): DemoTransaction[] {
   const superseded = new Set(transactions.flatMap((transaction) => transaction.replaces ? [transaction.replaces] : []));
   const active = transactions
@@ -96,11 +83,3 @@ export function monthSummary(transactions: readonly DemoTransaction[]) {
 }
 
 export const netWorth = accounts.reduce((total, account) => total + account.balance, 0);
-
-export function toBasisPoints(amount: number, target: number) {
-  return Math.round(amount * 10_000 / target);
-}
-
-export function percent(basisPoints: number) {
-  return `${Math.round(basisPoints / 100)}%`;
-}

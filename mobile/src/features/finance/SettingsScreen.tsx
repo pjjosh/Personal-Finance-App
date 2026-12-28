@@ -4,13 +4,11 @@ import { Text } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import { useDeviceLock } from '../auth/PrivacyGate';
 import { useFinance } from '../connect/FinanceProvider';
-import { useFixtures } from '../fixtures/session';
 import { Action, Card, Row, Screen, Section, styles } from './ui';
 
 export function SettingsScreen() {
-  const { email } = useFixtures();
   const lock = useDeviceLock();
-  const { store } = useFinance();
+  const { store, email } = useFinance();
   const [cache, setCache] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -55,11 +53,6 @@ export function SettingsScreen() {
           }} />
           {cache && <Text accessibilityRole="alert" style={styles.muted}>{cache}</Text>}
           <Row title="Delete financial data" subtitle="Disconnect institutions and permanently erase connected data" href="/delete-data" />
-        </Card>
-      </Section>
-      <Section title="Sample data">
-        <Card>
-          <Text style={styles.body}>Net worth and balance charts use connected accounts. Budget and the monthly figures on Home use connected activity. Sample balances and activity are separate. Changes to sample transactions reset when you sign out or restart the app.</Text>
         </Card>
       </Section>
     </Screen>

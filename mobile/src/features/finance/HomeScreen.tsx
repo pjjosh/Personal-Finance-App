@@ -4,15 +4,12 @@ import { getBudgetMonth } from '../../repositories/budgets';
 import { BudgetProgress, MonthlyMetrics } from '../budgeting/Summary';
 import { labelMonth } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { accounts, sampleMonth, upcoming } from '../fixtures/data';
-import { money, shortDate } from '../fixtures/model';
 import { Upcoming } from '../recurring/Upcoming';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
-import { useFixtures } from '../fixtures/session';
-import { CacheNotice, Action, Card, LinkText, Row, Screen, Section, styles, TransactionRow } from './ui';
+import { ActivityResults } from './ActivityResults';
+import { CacheNotice, Action, Card, LinkText, Row, Screen, Section, styles } from './ui';
 
 export function HomeScreen() {
-  const { transactions } = useFixtures();
   const { data, failed, reload, state, cached, online, fetchedAt } = useConnectedData(['budget', null], getBudgetMonth);
   return (
     <Screen title="Home" subtitle={data && labelMonth(data.month) + (state?.mode === 'production' ? ' · Connected' : ' · Sandbox')}>
@@ -29,33 +26,8 @@ export function HomeScreen() {
       </Section>
       {data && <Section title="Budget progress"><BudgetProgress report={data} /></Section>}
       <Upcoming />
-      <Text style={styles.muted}>Sample data below · {sampleMonth.label} · Excludes connected accounts</Text>
-      <Section title="Sample accounts" action={<LinkText href="/accounts">All accounts</LinkText>}>
-        <Card>
-          {accounts.map((account) => (
-            <Row key={account.id} title={account.name} subtitle={account.institution} value={money(account.balance)}
-              href={{ pathname: '/account/[id]', params: { id: account.id } }} />
-          ))}
-        </Card>
-      </Section>
-      <Section title="Sample recent activity" action={<LinkText href="/transactions">All transactions</LinkText>}>
-        <Card>
-          {transactions.slice(0, 4).map((transaction) => <TransactionRow key={transaction.id} transaction={transaction} />)}
-        </Card>
-      </Section>
-      <Section title="Sample upcoming">
-        <Card>
-          {upcoming.map(({ id, date }) => {
-            const transaction = transactions.find((entry) => entry.id === id && entry.recurring);
-            return transaction && (
-              <Row key={id} title={transaction.merchant} subtitle={shortDate(date)} value={money(transaction.amount, true)}
-                href={{ pathname: '/transaction/[id]', params: { id } }} />
-            );
-          })}
-          {upcoming.every(({ id }) => !transactions.some((entry) => entry.id === id && entry.recurring)) && (
-            <Text style={styles.muted}>No upcoming items.</Text>
-          )}
-        </Card>
+      <Section title="Recent activity" action={<LinkText href="/transactions">All transactions</LinkText>}>
+        <ActivityResults preview />
       </Section>
     </Screen>
   );

@@ -11,13 +11,14 @@ const noSubscription = () => () => {};
 type Result<T> = { state: LinkState; data: T; fetchedAt: number; cached: boolean; id: string; viewedAt: number };
 
 export function useConnectedData<T>(key: Key, read: (mode: ConnectionMode, signal: AbortSignal) => Promise<T>) {
-  const { store, online, refresh } = useFinance();
+  const { store, online, refresh, linkRevision } = useFinance();
   const name = JSON.stringify(key);
   const stableKey = useMemo<Key>(() => JSON.parse(name), [name]);
   // Discard pre-edit results immediately, even on another mounted tab.
   const revision = useSyncExternalStore(store?.subscribe ?? noSubscription,
-    () => (store?.revision(stableKey[0]) ?? 0) + (store?.revision('link') ?? 0));
-  const id = name + revision;
+    () => store?.revision(stableKey[0]) ?? 0);
+  // An online history page can extend beyond the saved window.
+  const id = JSON.stringify([name, revision, linkRevision, key[0] === 'activity' && !online]);
   const [result, setResult] = useState<Result<T>>();
   const [failure, setFailure] = useState<string>();
   const request = useRef(0);
@@ -39,7 +40,7 @@ export function useConnectedData<T>(key: Key, read: (mode: ConnectionMode, signa
     });
     if (!online) return;
     void store.status(force).then(async state => {
-      if (current !== request.current) return;
+      if (current !== request.current || store.revision('link') !== linkRevision) return;
       setResult(old => old?.state.mode === state.mode ? old : undefined);
       if (['activity', 'detail', 'category'].includes(stableKey[0])) {
         void store.refreshRecent(state.mode, force).catch(() => undefined);
@@ -52,7 +53,7 @@ export function useConnectedData<T>(key: Key, read: (mode: ConnectionMode, signa
       await cached;
       if (current === request.current) setFailure(id);
     });
-  }, [id, online, read, stableKey, store]);
+  }, [id, linkRevision, online, read, stableKey, store]);
 
   useFocusEffect(useCallback(() => {
     load(foreground.current !== refresh);

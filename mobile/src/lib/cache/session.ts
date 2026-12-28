@@ -21,6 +21,7 @@ export class FinanceSession {
   readonly client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 60_000 } } });
   disk: DiskCache;
   private mode?: ConnectionMode;
+  private restoredMode?: ConnectionMode;
   private closed = false;
   private revisions = new Map<Dataset, number>();
   private listeners = new Set<() => void>();
@@ -51,23 +52,27 @@ export class FinanceSession {
     const snapshot = await restore(disk, mode, key);
     if (!snapshot || this.closed || disk !== this.disk || (this.mode && this.mode !== mode)) return;
     // Cached mode is a display scope only. Never restore permissions to link or edit.
+    this.restoredMode = mode;
     const state: LinkState = { mode, enabled: false, linked: false, busy: false, needsAttention: false, review: false };
     return { state, data: snapshot.data as T, fetchedAt: snapshot.fetchedAt };
   }
 
   async status(force = false) {
     if (this.closed) throw new Error('Session changed');
+    // Join a forced status check even if the previous answer is still within
+    // its one-second freshness window. A provider change remounts the feed.
+    const checking = this.client.isFetching({ queryKey: ['status'] });
     return this.client.fetchQuery({
-      queryKey: ['status'], staleTime: force ? 0 : 1000,
+      queryKey: ['status'], staleTime: force || checking ? 0 : 1000,
       queryFn: async ({ signal }) => {
         const disk = this.disk;
         const state = await getLinkState(signal);
         if (this.closed || signal.aborted || disk !== this.disk) throw new Error('Session changed');
         if (this.mode !== state.mode) {
           this.client.removeQueries({ queryKey: ['data'] });
-          const switched = this.mode !== undefined;
+          const previous = this.mode ?? this.restoredMode;
           this.mode = state.mode;
-          if (switched) this.invalidate(['link']);
+          if (previous && previous !== state.mode) this.invalidate(['link']);
           void this.disk.write(null, ['link'], { data: state.mode, fetchedAt: Date.now() });
         }
         return state;
@@ -133,6 +138,7 @@ export class FinanceSession {
     if (this.closed) throw new Error('Session changed');
     this.client.clear();
     this.mode = undefined;
+    this.restoredMode = undefined;
     const cleared = this.disk.destroy();
     this.disk = new DiskCache(this.owner);
     this.invalidate(['link']);

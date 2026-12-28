@@ -15,6 +15,7 @@ import { getConnectedAccounts } from '../src/repositories/connected-accounts';
 import { getConnectedAccountDetail } from '../src/repositories/investments';
 import type { Stream } from '../src/features/recurring/model';
 import { getUpcoming, getStream, getStreams, getTransactionStream, changeRecurring } from '../src/repositories/recurring';
+import { activityKey, allActivity } from '../src/repositories/activity';
 import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src/repositories/ledger';
 
 jest.mock('@react-native-community/netinfo', () => require('@react-native-community/netinfo/jest/netinfo-mock'));
@@ -99,7 +100,7 @@ const session = {
   refresh_token: 'test-refresh-token',
   expires_in: 3600,
   token_type: 'bearer',
-  user: { id: 'owner', app_metadata: {}, user_metadata: {}, aud: 'authenticated', created_at: '' },
+  user: { id: 'owner', email: 'signed-in@example.test', app_metadata: {}, user_metadata: {}, aud: 'authenticated', created_at: '' },
 } satisfies Session;
 let emitAuth: (event: AuthChangeEvent, session: Session | null) => void;
 
@@ -117,7 +118,7 @@ beforeEach(() => {
   jest.mocked(auth.getSession).mockResolvedValue({ data: { session }, error: null });
   jest.mocked(getLinkState).mockResolvedValue({ mode: 'sandbox', enabled: true, linked: false, busy: false, review: false, needsAttention: false });
   jest.mocked(getConnectedAccounts).mockResolvedValue([]);
-  jest.mocked(getActivity).mockResolvedValue([]);
+  jest.mocked(getActivity).mockResolvedValue({ rows: [], count: 0 });
   jest.mocked(auth.onAuthStateChange).mockImplementation((callback) => {
     emitAuth = callback;
     return { data: { subscription: { id: 'test', callback, unsubscribe: jest.fn() } } };
@@ -230,107 +231,97 @@ test('offers a way back to sign-in when a callback is expired', async () => {
   expect(await screen.findByRole('header', { name: 'Sign in' })).toBeVisible();
 });
 
-test('filters and pages the sample transaction feed independently', async () => {
-  await renderRouter('./app');
+test('pages the ledger and resets to the first page when filters change', async () => {
+  const rows = Array.from({ length: 25 }, (_, n) => ({ ...connected, id: String(n), merchant: 'Shop ' + n }));
+  jest.mocked(getConnectedAccounts).mockResolvedValue([{
+    id: 'card', type: 'credit', subtype: null, name: 'Connected card', institution: 'Local Bank',
+    balanceMinor: null, currency: 'USD', asOf: null,
+  }]);
+  jest.mocked(getActivity).mockResolvedValueOnce({ rows, count: 26 })
+    .mockResolvedValueOnce({ rows: [connected], count: 26 }).mockResolvedValue({ rows: [], count: 0 });
+  await renderRouter('./app', { initialUrl: '/transactions' });
   await act(() => emitAuth('INITIAL_SESSION', session));
   const user = userEvent.setup();
-
-  await act(() => router.push('/transactions?category=groceries&period=2026-12&scope=budget'));
-  expect(screen).toHavePathname('/transactions');
-  expect(screen.getByRole('link', { name: /^Trader Joe’s,/ })).toBeVisible();
-  expect(screen.getByRole('link', { name: /^Whole Foods Market,/ })).toBeVisible();
-  expect(screen.queryByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeNull();
-
-  await user.press(screen.getByRole('button', { name: 'Clear filters' }));
-  expect(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Load more transactions' })).toBeVisible();
-  await user.press(screen.getByRole('button', { name: 'Load more transactions' }));
-  expect(screen.getByRole('link', { name: /^Sonic Internet,/ })).toBeVisible();
-
-  await fireEvent.changeText(screen.getByLabelText('Search merchants'), 'missing merchant');
-  expect(screen.getByText('No transactions match your filters.')).toBeVisible();
-
-  await fireEvent.changeText(screen.getByLabelText('Search merchants'), '');
-  await user.press(screen.getByRole('button', { name: 'Show filters' }));
+  expect(await screen.findByText('1–25 of 26 transactions')).toBeVisible();
+  await user.press(screen.getByText('Older transactions'));
+  expect(await screen.findByText('26–26 of 26 transactions')).toBeVisible();
+  expect(getActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), activityKey(1));
+  await user.press(screen.getByText('Show filters'));
+  await user.press(screen.getByRole('button', { name: 'Connected card' }));
+  expect(await screen.findByText('No transactions match your filters.')).toBeVisible();
+  expect(screen.queryByText('Newer transactions')).toBeNull();
+  await user.press(screen.getByRole('button', { name: 'Dining' }));
+  await user.press(screen.getByRole('button', { name: 'Pending' }));
+  await user.press(screen.getByRole('button', { name: 'Hide transfers' }));
+  await user.press(screen.getByRole('button', { name: 'Budget spending' }));
   await fireEvent.changeText(screen.getByLabelText('From date'), '2026-02-30');
   expect(screen.getByRole('alert')).toBeVisible();
   await fireEvent.changeText(screen.getByLabelText('From date'), '2026-12-16');
-  expect(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeVisible();
-  expect(screen.queryByRole('link', { name: /^Trader Joe’s,/ })).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Through date'), '2026-12-15');
+  expect(screen.getByRole('alert')).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Through date'), '2026-12-16');
+  await fireEvent.changeText(screen.getByLabelText('Search merchants'), '  SHOP  ');
+  expect(await screen.findByText('No transactions match your filters.')).toBeVisible();
+  expect(getActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), activityKey(0, {
+    ...allActivity, account: 'card', category: 'dining', status: 'pending', merchant: 'shop', transfers: 'exclude',
+    from: '2026-12-16', to: '2026-12-16', budgetCurrency: 'USD',
+  }));
+  await user.press(screen.getByText('Clear filters'));
+  expect(getActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), activityKey(0));
 });
 
-test('shows brokerage holdings and opens an account-filtered transaction list', async () => {
+test('Home previews five real rows and links to the same transaction and full ledger', async () => {
+  jest.mocked(getLinkState).mockResolvedValue({ mode: 'production', enabled: false, linked: true, busy: false, review: false, needsAttention: false });
+  const rows = [connected, { ...connected, id: 'refund', amount: '200', merchant: 'Return', pending: false },
+    { ...connected, id: 'payment', merchant: 'Payment', flow: 'transfer', cashflow_source: 'card_payment', pending: false },
+    ...['four', 'five', 'six'].map(id => ({ ...connected, id, merchant: id }))];
+  jest.mocked(getActivity).mockResolvedValue({ rows, count: rows.length });
+  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
   await renderRouter('./app');
   await act(() => emitAuth('INITIAL_SESSION', session));
   const user = userEvent.setup();
-
-  await user.press(screen.getByTestId('tab-accounts'));
-  await user.press(screen.getByRole('link', { name: /^Individual Brokerage,/ }));
-  expect(screen).toHavePathname('/account/schwab-brokerage');
-  expect(screen.getByText('Vanguard Total Stock Market ETF')).toBeVisible();
-  await user.press(screen.getByText('View all'));
-  expect(screen).toHavePathname('/transactions');
-  expect(screen.getByRole('link', { name: /^VTI purchase,/ })).toBeVisible();
-  expect(screen.queryByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeNull();
-});
-
-test('shares transaction edits across tabs and resets the sample data after sign-out', async () => {
-  await renderRouter('./app');
-  await act(() => emitAuth('INITIAL_SESSION', session));
-  const user = userEvent.setup();
-
-  await user.press(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ }));
-  expect(screen).toHavePathname('/transaction/coffee');
-  await fireEvent.changeText(screen.getByLabelText('Merchant override'), 'Corner Coffee');
-  await fireEvent.changeText(screen.getByLabelText('Note'), 'Morning meeting');
-  await user.press(screen.getByRole('button', { name: 'Groceries' }));
-  await user.press(screen.getByRole('button', { name: 'Save changes' }));
-  expect(screen.getByRole('header', { name: 'Corner Coffee' })).toBeVisible();
+  expect(await screen.findByText('five')).toBeVisible();
+  expect(screen.queryByText('six')).toBeNull();
+  expect(screen.queryByText(/sample|\bChase\b|Blue Bottle/i)).toBeNull();
+  expect(screen.getByRole('link', { name: /Return, .*Refund.*\$2.00/ })).toBeVisible();
+  expect(screen.getByRole('link', { name: /Payment, .*Card payment/ })).toBeVisible();
+  await user.press(screen.getByText('Linked purchase'));
+  expect(screen).toHavePathname('/connected-transaction/live-1');
+  expect(await screen.findByText('Create rule from transaction')).toBeVisible();
   await act(() => router.back());
-  expect(await screen.findByRole('link', { name: /^Corner Coffee,/ })).toBeVisible();
-  await user.press(screen.getByTestId('tab-budget'));
-  expect(await screen.findByText('Unbudgeted')).toBeVisible();
-  expect(screen.queryByText('Corner Coffee')).toBeNull();
-  await user.press(screen.getByTestId('tab-transactions'));
-  expect(screen.getByRole('link', { name: /^Corner Coffee,/ })).toBeVisible();
-  await user.press(screen.getByRole('link', { name: /^Corner Coffee,/ }));
-  expect(screen.getByDisplayValue('Morning meeting')).toBeVisible();
-
-  await act(() => emitAuth('SIGNED_OUT', null));
-  expect(screen.getByRole('header', { name: 'Sign in' })).toBeVisible();
-  await act(() => emitAuth('SIGNED_IN', session));
-  expect(screen.getByRole('link', { name: /^Blue Bottle Coffee,/ })).toBeVisible();
-  expect(screen.queryByRole('link', { name: /^Corner Coffee,/ })).toBeNull();
+  await user.press(await screen.findByText('All transactions'));
+  expect(screen).toHavePathname('/transactions');
+  expect(await screen.findByText('six')).toBeVisible();
+  expect(getActivity).toHaveBeenLastCalledWith('production', expect.anything(), activityKey(0));
 });
 
-test('stores the same transfer link decision on both sample entries', async () => {
+test('empty Home, Accounts, Transactions and Settings use only the signed-in account', async () => {
   await renderRouter('./app');
   await act(() => emitAuth('INITIAL_SESSION', session));
-  await act(() => router.push('/transaction/card-out'));
   const user = userEvent.setup();
-
-  expect(await screen.findByText('View linked transfer')).toBeVisible();
-  await fireEvent(screen.getByRole('switch', { name: 'Link transfer' }), 'valueChange', false);
-  await user.press(screen.getByRole('button', { name: 'Save changes' }));
-  expect(screen.queryByText('View linked transfer')).toBeNull();
-
-  await act(() => router.push('/transaction/card-in'));
-  expect(await screen.findByText('+$650.00')).toBeVisible();
-  expect(screen.queryByText('View linked transfer')).toBeNull();
-  await fireEvent(screen.getByRole('switch', { name: 'Link transfer' }), 'valueChange', true);
-  await user.press(screen.getByRole('button', { name: 'Save changes' }));
-  await user.press(screen.getByText('View linked transfer'));
-  expect(screen).toHavePathname('/transaction/card-out');
-  expect(await screen.findByText('View linked transfer')).toBeVisible();
+  expect(await screen.findByText('No transactions yet.')).toBeVisible();
+  expect(screen.queryByText(/sample|Blue Bottle/i)).toBeNull();
+  await user.press(screen.getByTestId('tab-accounts'));
+  expect(await screen.findByText('No Sandbox accounts connected.')).toBeVisible();
+  expect(screen.queryByText(/sample|Sapphire Preferred|Individual Brokerage/i)).toBeNull();
+  await user.press(screen.getByTestId('tab-transactions'));
+  expect(await screen.findByText('No transactions yet.')).toBeVisible();
+  expect(screen.queryByText(/sample|Blue Bottle/i)).toBeNull();
+  await user.press(screen.getByTestId('tab-settings'));
+  expect(screen.getByText(session.user.email)).toBeVisible();
+  expect(screen.queryByText(/sample/i)).toBeNull();
+  expect(screen.getByText('Clear local cache')).toBeVisible();
+  expect(screen.getByText('Export data')).toBeVisible();
+  expect(screen.getByText('Delete financial data')).toBeVisible();
 });
 
-test('shows Chase snapshots and connected activity independently of sample transactions', async () => {
+test('shows production balances and opens the Transactions tab', async () => {
   jest.mocked(getLinkState).mockResolvedValue({ mode: 'production', enabled: false, linked: true, busy: false, review: false, needsAttention: false });
   jest.mocked(getConnectedAccounts).mockResolvedValue([{
     id: 'real', type: 'credit', subtype: null, name: 'Connected card', institution: 'Chase', asOf: '2026-12-19T12:00:00Z',
     balanceMinor: '-5678', currency: 'USD',
   }]);
-  jest.mocked(getActivity).mockResolvedValue([connected]);
+  jest.mocked(getActivity).mockResolvedValue({ rows: [connected], count: 1 });
   await renderRouter('./app', { initialUrl: '/accounts' });
   await act(() => emitAuth('INITIAL_SESSION', session));
   expect(await screen.findByText('Connected card')).toBeVisible();
@@ -338,12 +329,12 @@ test('shows Chase snapshots and connected activity independently of sample trans
   expect(screen.getByText(`Chase · Balance as of ${new Date("2026-12-19T12:00:00Z").toLocaleString()}`)).toBeVisible();
   expect(screen.queryByText('Connect Chase')).toBeNull();
   expect(screen.queryByText('Sandbox connections')).toBeNull();
-  await userEvent.setup().press(screen.getByText('View connected activity'));
+  await userEvent.setup().press(screen.getByText('View transactions'));
   expect(await screen.findByText('Linked purchase')).toBeVisible();
   expect(screen.getByText('-$12.34')).toBeVisible();
   expect(screen.getByText('Pending')).toBeVisible();
   expect(screen.getByRole('link', { name: /^Linked purchase,/ })).toBeVisible();
-  expect(getActivity).toHaveBeenCalledWith('production', expect.anything(), 0, false);
+  expect(getActivity).toHaveBeenCalledWith('production', expect.anything(), activityKey(0));
 });
 
 test('offers repair for an existing Chase Item with new connections disabled', async () => {
@@ -368,10 +359,10 @@ const options = [{ value: 'dining', label: 'Dining' }, { value: 'groceries', lab
 
 test('connected edits keep drafts on failure and reload saved owner data', async () => {
   const user = userEvent.setup();
-  jest.mocked(getActivity).mockResolvedValue([connected]);
+  jest.mocked(getActivity).mockResolvedValue({ rows: [connected], count: 1 });
   jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
   jest.mocked(saveLedger).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
-  await renderRouter('./app', { initialUrl: '/connected-activity' });
+  await renderRouter('./app', { initialUrl: '/transactions' });
   await act(() => emitAuth('INITIAL_SESSION', session));
   await user.press(await screen.findByRole('link', { name: /^Linked purchase,/ }));
   await fireEvent.changeText(await screen.findByLabelText('Note'), 'Saved note');
@@ -408,13 +399,13 @@ test('reviews a posted transfer suggestion and protects a dirty draft', async ()
   const user = userEvent.setup();
   const entry = { ...connected, pending: false, review: true, flow: 'adjustment', cashflow_source: 'possible_transfer' };
   const other = { ...entry, id: 'other', account: 'Checking', merchant: 'Matching entry', amount: '1234' };
-  jest.mocked(getActivity).mockResolvedValue([entry]);
+  jest.mocked(getActivity).mockResolvedValue({ rows: [entry], count: 1 });
   jest.mocked(getDetail).mockResolvedValue({ entry, related: [other], options });
   jest.mocked(saveLedger).mockResolvedValue(undefined);
-  await renderRouter('./app', { initialUrl: '/connected-activity' });
+  await renderRouter('./app', { initialUrl: '/transactions' });
   await act(() => emitAuth('INITIAL_SESSION', session));
   await user.press(await screen.findByRole('button', { name: 'Needs review' }));
-  expect(getActivity).toHaveBeenCalledWith('sandbox', expect.anything(), 0, true);
+  expect(getActivity).toHaveBeenCalledWith('sandbox', expect.anything(), activityKey(0, { ...allActivity, review: true }));
   await user.press(await screen.findByRole('link', { name: /^Linked purchase,/ }));
   await fireEvent.changeText(await screen.findByLabelText('Note'), 'Draft');
   expect(screen.getByRole('button', { name: 'Confirm transfer' })).toBeDisabled();
@@ -528,7 +519,7 @@ test('pages connected category activity with the selected month and currency', a
   expect(getBudgetActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), '2026-12-01', '2027-01-01', 'USD', 'dining', 1);
 });
 
-test('connected retirement holdings stay separate from fixtures and page investment activity', async () => {
+test('connected retirement holdings and paginated investment activity', async () => {
   const status = { account_id: 'live-fund', health: 'needs_attention' as const,
     holdings_at: '2026-12-21T12:00:00Z', activity_at: '2026-12-21T12:00:00Z' };
   const account = { id: status.account_id, type: 'investment', subtype: '401k', name: 'Connected 401k',
@@ -633,6 +624,9 @@ test.each(['credit', 'depository'])('opens connected %s history without investme
   expect(await screen.findByText('Balance may be stale.')).toBeVisible();
   expect(screen.queryByText('Holdings')).toBeNull();
   expect(getNetWorth).toHaveBeenLastCalledWith('sandbox', expect.anything(), '1M', account.id);
+  await userEvent.setup().press(screen.getByText('View account transactions'));
+  expect(await screen.findByText('No transactions match your filters.')).toBeVisible();
+  expect(getActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), activityKey(0, { ...allActivity, account: account.id }));
 });
 
 test('shows no balance or chart before a connected account is visible', async () => {
@@ -858,4 +852,91 @@ test('Insights keeps the saved reporting date offline and refreshes on reconnect
   await act(() => notify({ isConnected: true } as NetInfoState));
   expect(await screen.findByText(/Sandbox · USD · Dec 28, 2026/)).toBeVisible();
   saved.mockRestore();
+});
+
+test('cached activity stays limited and its transaction remains read only after a failed refresh', async () => {
+  const state = { mode: 'sandbox' as const, enabled: false, linked: false, busy: false, review: false, needsAttention: false };
+  const cached = jest.spyOn(FinanceSession.prototype, 'cached').mockImplementation(async key => {
+    if (key[0] === 'activity') return { state, fetchedAt: 123456, data: { rows: [connected], count: 1 } };
+    if (key[0] === 'detail') return { state, fetchedAt: 123456, data: { entry: connected, options: [], related: [] } };
+  });
+  try {
+    jest.mocked(getActivity).mockRejectedValue(new Error('offline'));
+    await renderRouter('./app', { initialUrl: '/transactions' });
+    await act(() => emitAuth('INITIAL_SESSION', session));
+    expect(await screen.findByText('Could not refresh transactions.')).toBeVisible();
+    expect(screen.getByText(/Up to 90 days and 5,000/)).toBeVisible();
+    expect(screen.getByText(/Saved on this device/)).toBeVisible();
+    await act(() => jest.mocked(NetInfo.addEventListener).mock.calls[0][0]({ isConnected: false } as NetInfoState));
+    await userEvent.setup().press(await screen.findByText('Linked purchase'));
+    expect(await screen.findByText(/Read only/)).toBeVisible();
+    expect(screen.queryByText('Save changes')).toBeNull();
+    expect(getDetail).not.toHaveBeenCalled();
+    expect(saveLedger).not.toHaveBeenCalled();
+  } finally {
+    cached.mockRestore();
+  }
+});
+
+test('changing providers clears search, review and pagination before reading the new ledger', async () => {
+  const rows = Array.from({ length: 25 }, (_, n) => ({ ...connected, id: String(n), review: true }));
+  jest.mocked(getActivity).mockImplementation(async mode => mode === 'sandbox'
+    ? { rows, count: 50 } : { rows: [], count: 0 });
+  await renderRouter('./app', { initialUrl: '/transactions' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const user = userEvent.setup();
+  await user.press(await screen.findByText('Needs review'));
+  await fireEvent.changeText(screen.getByLabelText('Search merchants'), 'purchase');
+  await user.press(await screen.findByText('Older transactions'));
+  expect(await screen.findByText('26–50 of 50 transactions')).toBeVisible();
+  jest.mocked(getLinkState).mockResolvedValue({
+    mode: 'production', enabled: false, linked: true, busy: false, review: false, needsAttention: false,
+  });
+  await user.press(screen.getByText('Refresh activity'));
+  expect(await screen.findByText('No transactions yet.')).toBeVisible();
+  expect(screen.queryByText('Sandbox activity')).toBeNull();
+  expect(screen.queryByText('Clear filters')).toBeNull();
+  expect(getActivity).toHaveBeenLastCalledWith('production', expect.anything(), activityKey(0));
+});
+
+test('unknown balances stay unavailable and a failed Home preview can retry', async () => {
+  jest.mocked(getConnectedAccounts).mockResolvedValue([{
+    id: 'unknown', name: 'Checking', institution: undefined, type: 'depository', subtype: 'checking',
+    balanceMinor: null, currency: 'USD', asOf: null,
+  }]);
+  jest.mocked(getActivity).mockRejectedValueOnce(new Error('failed'));
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Could not refresh transactions.')).toBeVisible();
+  expect(screen.queryByText('No transactions yet.')).toBeNull();
+  await userEvent.setup().press(screen.getByText('Retry transactions'));
+  expect(await screen.findByText('No transactions yet.')).toBeVisible();
+  await userEvent.setup().press(screen.getByTestId('tab-accounts'));
+  expect(await screen.findByText('Balance unavailable')).toBeVisible();
+  expect(screen.queryByText('$0.00')).toBeNull();
+});
+
+test('saving from Home refreshes both the preview and the main ledger with the saved override', async () => {
+  const saved = { ...connected, merchant: 'Updated merchant', override: 'Updated merchant', updated_at: 'later' };
+  jest.mocked(getActivity).mockResolvedValue({ rows: [connected], count: 1 });
+  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app');
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const user = userEvent.setup();
+  await user.press(await screen.findByText('All transactions'));
+  expect(await screen.findByText('Linked purchase')).toBeVisible();
+  await user.press(screen.getByTestId('tab-index'));
+  await user.press(await screen.findByText('Linked purchase'));
+  await fireEvent.changeText(await screen.findByLabelText('Merchant override'), saved.merchant);
+  jest.mocked(getDetail).mockResolvedValue({ entry: saved, related: [], options });
+  jest.mocked(getActivity).mockResolvedValue({ rows: [saved], count: 1 });
+  await user.press(screen.getByText('Save changes'));
+  expect(await screen.findByRole('header', { name: saved.merchant })).toBeVisible();
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'edit', connected, expect.objectContaining({ merchant: saved.merchant }));
+  await act(() => router.back());
+  expect(await screen.findByText(saved.merchant)).toBeVisible();
+  await user.press(screen.getByTestId('tab-transactions'));
+  expect(await screen.findByText(saved.merchant)).toBeVisible();
+  expect(screen.queryByText(connected.merchant)).toBeNull();
 });

@@ -45,7 +45,7 @@ export function BudgetScreen() {
     setSaveFailed(false);
     setRequest({ month: value });
   }
-  return <Screen title="Budget" subtitle={mode && (mode === 'production' ? 'Chase' : 'Sandbox')}>
+  return <Screen title="Budget" subtitle={mode && (mode === 'production' ? 'Connected' : 'Sandbox')}>
     <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
     {failed && <Card>
       {online && <Text accessibilityRole="alert" style={styles.error}>Could not refresh this month. Amounts may be out of date.</Text>}

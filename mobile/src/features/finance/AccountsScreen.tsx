@@ -4,13 +4,9 @@ import { getConnectedAccounts, formatBalance } from '../../repositories/connecte
 import { getDiagnostics } from '../../repositories/sync';
 import { accountHealth } from '../sync/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { accountGroup, healthLabel } from '../investments/model';
-import { accounts, type AccountGroup } from '../fixtures/data';
-import { money } from '../fixtures/model';
+import { accountGroup, accountGroups, healthLabel } from '../investments/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { CacheNotice, Action, Card, LinkText, Row, Screen, Section, styles } from './ui';
-
-const groups: readonly AccountGroup[] = ['Cash', 'Credit', 'Retirement', 'Investments', 'Other'];
 
 export function AccountsScreen() {
   const { state, data: connectedAccounts, failed, reload, cached, online, fetchedAt } = useConnectedData(['accounts'], getConnectedAccounts);
@@ -25,10 +21,10 @@ export function AccountsScreen() {
           {state && (state.enabled || state.busy || state.linked) && (
             <LinkText href="/connect">{state.busy ? 'Check connection status'
               : state.needsAttention ? 'Renew access on Mac' : state.linked ? 'Manage connections on Mac'
-              : live ? 'Connect Chase' : 'Connect Sandbox institution'}</LinkText>
+              : live ? 'Connect an institution' : 'Connect Sandbox institution'}</LinkText>
           )}
           {!cached && live && !state.enabled && !state.busy && !state.linked &&
-            <Text style={styles.muted}>New Chase connections are disabled.</Text>}
+            <Text style={styles.muted}>New connections are disabled.</Text>}
           <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
           {online && failed && (
             <>
@@ -38,9 +34,9 @@ export function AccountsScreen() {
           )}
           {!connectedAccounts && !failed && <Text style={styles.muted}>Loading connected accounts…</Text>}
           {connectedAccounts?.length === 0 && !failed && <Text style={styles.muted}>{live ? 'No visible accounts.' : 'No Sandbox accounts connected.'}</Text>}
-          {connectedAccounts?.some(a => !a.investment) && <LinkText href="/connected-activity">View connected activity</LinkText>}
+          {connectedAccounts?.some(a => !a.investment) && <LinkText href="/transactions">View transactions</LinkText>}
         </Card>
-        {groups.map(group => {
+        {accountGroups.map(group => {
           const matching = connectedAccounts?.filter(account => accountGroup(account) === group);
           if (!matching?.length) return null;
           return <Card key={group}>
@@ -59,22 +55,6 @@ export function AccountsScreen() {
           </Card>;
         })}
       </Section>
-      <Text style={styles.muted}>Sample accounts below are fictional and exclude connected balances.</Text>
-      {groups.map((group) => {
-        const matching = accounts.filter((account) => account.group === group);
-        if (matching.length === 0) return null;
-        return (
-          <Section key={group} title={group}>
-            <Card>
-              {matching.map((account) => (
-                <Row key={account.id} title={account.name} subtitle={account.institution} value={money(account.balance)}
-                  badge={account.health === 'Stale' ? account.health : undefined}
-                  href={{ pathname: '/account/[id]', params: { id: account.id } }} />
-              ))}
-            </Card>
-          </Section>
-        );
-      })}
     </Screen>
   );
 }

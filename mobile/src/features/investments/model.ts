@@ -5,7 +5,10 @@ const retirement = new Set([
   'pension', 'keogh', 'retirement', 'profit sharing plan', 'thrift savings plan',
 ]);
 
-export function accountGroup({ type, subtype }: Pick<ConnectedAccount, 'type' | 'subtype'>) {
+export const accountGroups = ['Cash', 'Credit', 'Retirement', 'Investments', 'Other'] as const;
+export type AccountGroup = typeof accountGroups[number];
+
+export function accountGroup({ type, subtype }: Pick<ConnectedAccount, 'type' | 'subtype'>): AccountGroup {
   if (type === 'depository') return 'Cash';
   if (type === 'credit') return 'Credit';
   if (type !== 'investment') return 'Other';

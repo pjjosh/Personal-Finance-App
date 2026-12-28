@@ -78,6 +78,7 @@ export function ConnectedAccountScreen() {
           <Text style={styles.heroNote}>Balance may be stale.</Text>}
       </Card>
       <Card><Row title="Sync status" subtitle={accountHealth(diagnostics, id) ?? 'View recent institution updates'} href="/sync-status" /></Card>
+      {account.type !== 'investment' && <LinkText href={{ pathname: '/transactions', params: { account: account.id } }}>View account transactions</LinkText>}
       <Section title="Balance history"><BalanceHistory accountId={account.id} /></Section>
     </>}
     {result && status && <>

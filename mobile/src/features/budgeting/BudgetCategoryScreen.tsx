@@ -6,7 +6,7 @@ import { getBudgetActivity, getBudgetMonth } from '../../repositories/budgets';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { pageSize } from '../../repositories/ledger';
 import { useConnectedData } from '../connect/use-connected-data';
-import { EntryRow } from '../finance/ConnectedActivityScreen';
+import { EntryRow } from '../finance/EntryRow';
 import { CacheNotice, Action, Card, Screen, styles } from '../finance/ui';
 import { CategoryTotals } from './Summary';
 import { labelMonth, shiftMonth } from './model';

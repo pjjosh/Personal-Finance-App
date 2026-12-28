@@ -1,3 +1,4 @@
+import { activityRequest, matchesActivity } from '../../repositories/activity';
 import type { BudgetMonth } from '../../repositories/budgets';
 import type { ConnectedAccount, ConnectionMode } from '../../repositories/connected-accounts';
 import { pageSize } from '../../repositories/ledger';
@@ -21,9 +22,10 @@ export function recentPage(recent: Recent, key: Key, report?: BudgetMonth) {
     return entry && { entry, related: [], options: [] };
   }
   if (kind === 'activity') {
-    const offset = Number(first) * pageSize;
-    return { page: first, review: second,
-      rows: rows.filter(row => !second || row.review).slice(offset, offset + pageSize + 1) };
+    const request = activityRequest(key);
+    const offset = request.page * pageSize;
+    const matches = rows.filter(row => matchesActivity(row, request));
+    return { rows: matches.slice(offset, offset + pageSize), count: matches.length };
   }
   if (kind === 'category' && report && report.month === second) {
     const line = report.categories.find(c => c.id === first);

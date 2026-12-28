@@ -5,7 +5,7 @@ import { Text, TextInput } from 'react-native';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { getStream } from '../../repositories/recurring';
 import { useConnectedData } from '../connect/use-connected-data';
-import { EntryRow } from '../finance/ConnectedActivityScreen';
+import { EntryRow } from '../finance/EntryRow';
 import { CacheNotice, Action, Card, ChoiceList, HeroValue, Screen, Section, styles } from '../finance/ui';
 import { estimate, flowNames, frequencies, type Frequency, frequencyLabels, type Stream, statusNames } from './model';
 import { useRecurringChange } from './RecurringEditor';

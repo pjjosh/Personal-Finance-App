@@ -1,4 +1,4 @@
-import { demoTransactions, monthSummary, netWorth } from '../src/features/fixtures/model';
+import { demoTransactions, monthSummary, netWorth } from '../test/fixtures/model';
 
 test('sample totals count a refund once and separate pending, transfers, and investments', () => {
   const transactions = demoTransactions({});
@@ -34,4 +34,18 @@ test('a refund cannot reduce spending for a purchase reclassified outside the bu
   const summary = monthSummary(demoTransactions({ rei: { transfer: true } }));
   expect(summary.posted).toBe(223_125);
   expect(summary.spendByCategory.get('shopping')).toBeUndefined();
+});
+
+test('fixture-only edits and transfer links stay isolated from a fresh sample set', () => {
+  const edited = demoTransactions({
+    coffee: { merchantOverride: 'Corner Coffee', note: 'Morning meeting' },
+    'card-out': { linkTransfer: false },
+  });
+  expect(edited.find(row => row.id === 'coffee')).toMatchObject({ merchant: 'Corner Coffee', edit: { note: 'Morning meeting' } });
+  for (const id of ['card-out', 'card-in']) {
+    expect(edited.find(row => row.id === id)?.linkedTransferId).toBeUndefined();
+  }
+  const fresh = demoTransactions({});
+  expect(fresh.find(row => row.id === 'coffee')?.merchant).toBe('Blue Bottle Coffee');
+  expect(fresh.find(row => row.id === 'card-in')?.linkedTransferId).toBe('card-out');
 });

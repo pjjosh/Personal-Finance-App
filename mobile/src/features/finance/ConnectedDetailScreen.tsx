@@ -7,7 +7,7 @@ import { type Entry, getDetail, saveLedger } from '../../repositories/ledger';
 import { useFinance } from '../connect/FinanceProvider';
 import { useConnectedData } from '../connect/use-connected-data';
 import { TransactionRecurring } from '../recurring/RecurringEditor';
-import { EntryRow, flowLabel } from './ConnectedActivityScreen';
+import { EntryRow, flowLabel } from './EntryRow';
 import { CacheNotice, Action, Card, ChoiceList, HeroValue, LinkText, Screen, Section, styles } from './ui';
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getDetail>>>;
@@ -24,7 +24,7 @@ export function ConnectedDetailScreen() {
       <Text style={styles.muted}>{failed && !online ? 'This transaction is not saved on this device.' : failed ? 'Unable to load transaction.' : data === null ?
         'This transaction is no longer available. A posted entry may have replaced it.' : 'Loading…'}</Text>
       <Action label="Refresh" onPress={reload} />
-      <LinkText href="/connected-activity">Open connected activity</LinkText>
+      <LinkText href="/transactions">Open Transactions</LinkText>
     </Screen>;
   }
   const { entry } = data;

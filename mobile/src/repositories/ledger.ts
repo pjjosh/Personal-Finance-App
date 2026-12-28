@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { type ActivityKey, activityRequest, validDates } from './activity';
 import { type ConnectionMode, getConnectedAccounts, provider } from './connected-accounts';
 
 export type Entry = {
@@ -54,14 +55,32 @@ function entries(mode: ConnectionMode) {
 }
 
 export const pageSize = 25;
-export async function getActivity(mode: ConnectionMode, signal: AbortSignal, page: number, review: boolean) {
-  let query = entries(mode);
+export async function getActivity(mode: ConnectionMode, signal: AbortSignal, key: ActivityKey) {
+  const filters = activityRequest(key);
+  const { page, review, merchant, account, category, status, transfers, from, to, budgetCurrency } = filters;
+  if (!validDates(filters) || !Number.isSafeInteger(page) || page < 0) throw new Error('Invalid activity request');
+  // Both views run under caller RLS. Budget entries also resolve missing categories.
+  let query = client().from(budgetCurrency ? 'budget_entries' : 'connected_ledger')
+    .select('*', { count: 'exact' }).eq('provider', provider(mode));
+  if (budgetCurrency) query = query.eq('flow', 'expense').eq('currency', budgetCurrency);
   if (review) query = query.eq('review', true);
-  const { data, error } = await query.order('date', { ascending: false }).order('id', { ascending: false })
-    .range(page * pageSize, (page + 1) * pageSize).abortSignal(signal)
+  if (merchant) {
+    // Literal substring, including PostgREST LIKE wildcards (*, %, _) and regex operators.
+    query = query.regexIMatch('merchant', merchant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  }
+  if (account) query = query.eq('account_id', account);
+  if (category) query = query.eq(budgetCurrency ? 'budget_category_id' : 'category_id', category);
+  if (status) query = query.eq('pending', status === 'pending');
+  if (transfers === 'only') query = query.eq('flow', 'transfer');
+  if (transfers === 'exclude') query = query.neq('flow', 'transfer');
+  if (from) query = query.gte('date', from);
+  if (to) query = query.lte('date', to);
+  const { data, count, error } = await query.order('date', { ascending: false }).order('id', { ascending: false })
+    .range(page * pageSize, (page + 1) * pageSize - 1).abortSignal(signal)
     .overrideTypes<Entry[], { merge: false }>();
   if (error) throw error;
-  return data;
+  if (count === null) throw new Error('Transaction count unavailable');
+  return { rows: data, count };
 }
 
 async function categories(signal: AbortSignal) {

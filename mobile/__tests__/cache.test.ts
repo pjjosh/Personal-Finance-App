@@ -5,6 +5,7 @@ import { getLinkState } from '../src/features/connect/link-service';
 import { profileDate, recentPage } from '../src/lib/cache/offline';
 import { FinanceSession } from '../src/lib/cache/session';
 import { DiskCache } from '../src/lib/cache/storage';
+import { activityKey, allActivity } from '../src/repositories/activity';
 import type { Entry } from '../src/repositories/ledger';
 import { getRecent, type Recent } from '../src/repositories/sync';
 
@@ -103,7 +104,7 @@ test('warming saves recent detail without opening the feed, then replaces pendin
   jest.mocked(getRecent).mockResolvedValueOnce({ ...recent, rows: [{ ...pending, id: 'posted', pending: false }] });
   await store.refreshRecent('sandbox', true);
   expect(await restored.cached(['detail', 'pending'])).toBeUndefined();
-  expect(await restored.cached(['activity', 0, false])).toMatchObject({ data: { rows: [{ id: 'posted' }] } });
+  expect(await restored.cached(activityKey(0))).toMatchObject({ data: { rows: [{ id: 'posted' }] } });
   jest.mocked(getRecent).mockResolvedValueOnce({ ...recent, rows: [] });
   await store.refreshRecent('sandbox', true);
   expect(await restored.cached(['detail', 'posted'])).toBeUndefined();
@@ -124,7 +125,7 @@ test('sign-out cancels a late response and never permits a late write', async ()
 test('calendar and review pagination use the profile date and stable saved ordering', () => {
   expect(profileDate('America/Chicago', new Date('2027-01-01T02:00:00Z'))).toBe('2026-12-31');
   const rows = Array.from({ length: 53 }, (_, n) => ({ ...pending, id: String(n), review: n % 2 === 0 }));
-  expect(recentPage({ ...recent, rows }, ['activity', 1, true])).toMatchObject({ rows: [rows[50], rows[52]] });
+  expect(recentPage({ ...recent, rows }, activityKey(1, { ...allActivity, review: true }))).toMatchObject({ rows: [rows[50], rows[52]] });
 });
 
 test('a mode switch drops the previous in-memory results and never reuses its disk scope', async () => {
@@ -200,5 +201,19 @@ test('clearing copies cancels stale work, erases all modes and allows online reb
   expect(await session.cached(['accounts'])).toBeUndefined();
   await session.fetch('sandbox', ['accounts'], async () => ['new']);
   expect(await session.cached(['accounts'])).toMatchObject({ data: ['new'] });
+  await session.close();
+});
+
+test('verifying a different provider after offline startup invalidates all restored views', async () => {
+  const previous = new FinanceSession('offline-switch');
+  await previous.status();
+  await previous.refreshRecent('sandbox', true);
+  previous.client.clear();
+  const session = new FinanceSession('offline-switch');
+  expect(await session.cached(activityKey(0))).toMatchObject({ state: { mode: 'sandbox' }, data: { count: 1 } });
+  jest.mocked(getLinkState).mockResolvedValueOnce({ ...sandbox, mode: 'production' });
+  await session.status();
+  expect(session.revision('link')).toBe(1);
+  expect(await session.cached(activityKey(0))).toBeUndefined();
   await session.close();
 });
