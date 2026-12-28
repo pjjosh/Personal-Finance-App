@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { getInsights, type Insights, type Range, ranges } from '../../repositories/insights';
 import { labelMonth } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, CacheNotice, Card, ChoiceList, Row, Screen, Section, styles } from '../finance/ui';
+import { Action, CacheNotice, Card, ChoiceList, Row, Screen, Section } from '../../components/ui';
 import { dateLabel } from '../net-worth/model';
 import { InsightChart } from './InsightChart';
 import { changeLabel } from './model';
@@ -18,6 +19,7 @@ const metrics = [
 ] as const;
 
 export function InsightsScreen() {
+  const { styles } = useTheme();
   const [range, setRange] = useState<Range>(6);
   const [metric, setMetric] = useState<typeof metrics[number]['value']>('saved');
   const read = useCallback((mode: ConnectionMode, signal: AbortSignal) => getInsights(mode, signal, range), [range]);
@@ -57,6 +59,7 @@ export function InsightsScreen() {
 }
 
 function CategoryChanges({ report }: { report: Insights }) {
+  const { styles } = useTheme();
   const [expanded, setExpanded] = useState(false);
   const { months, categories, currency } = report;
   const previous = months[months.length - 3].month;
@@ -79,6 +82,7 @@ function CategoryChanges({ report }: { report: Insights }) {
 }
 
 function RecurringChanges({ report }: { report: Insights }) {
+  const { styles } = useTheme();
   const { recurring, currency } = report;
   return <Section title="Recurring expenses">
     <Text style={styles.muted}>Last two posted payments for confirmed schedules with a payment in this period.

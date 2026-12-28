@@ -2,12 +2,13 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { activityPageSize, getConnectedAccountDetail, type Holding, type InvestmentActivity } from '../../repositories/investments';
 import { getDiagnostics } from '../../repositories/sync';
 import { accountHealth } from '../sync/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, HeroValue, LinkText, Row, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, AmountCard, LinkText, Row, Screen, Section } from '../../components/ui';
 import { accountGroup, healthLabel } from '../investments/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { staleBalance } from '../net-worth/model';
@@ -41,6 +42,7 @@ function ActivityRow({ item }: { item: InvestmentActivity }) {
 }
 
 export function ConnectedAccountScreen() {
+  const { styles } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [page, setPage] = useState(0);
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
@@ -68,15 +70,10 @@ export function ConnectedAccountScreen() {
       <LinkText href="/accounts">Open Accounts</LinkText>
     </Card>}
     {result && account && <>
-      <Card hero>
-        <Text style={styles.heroLabel}>Current balance</Text>
-        <HeroValue>{formatBalance(account.balanceMinor, account.currency)}</HeroValue>
-        <Text style={styles.heroNote}>{timestamp
-          ? (account.asOf ? 'Balance as of ' : 'Observed ') + new Date(timestamp).toLocaleString()
-          : 'Balance date unknown'}</Text>
-        {staleBalance(timestamp, viewedAt) &&
-          <Text style={styles.heroNote}>Balance may be stale.</Text>}
-      </Card>
+      <AmountCard label="Current balance" value={formatBalance(account.balanceMinor, account.currency)}
+        note={timestamp ? (account.asOf ? 'Balance as of ' : 'Observed ') + new Date(timestamp).toLocaleString() : 'Balance date unknown'}>
+        {staleBalance(timestamp, viewedAt) && <Text style={styles.heroNote}>Balance may be stale.</Text>}
+      </AmountCard>
       <Card><Row title="Sync status" subtitle={accountHealth(diagnostics, id) ?? 'View recent institution updates'} href="/sync-status" /></Card>
       {account.type !== 'investment' && <LinkText href={{ pathname: '/transactions', params: { account: account.id } }}>View account transactions</LinkText>}
       <Section title="Balance history"><BalanceHistory accountId={account.id} /></Section>

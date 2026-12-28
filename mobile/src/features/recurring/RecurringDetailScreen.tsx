@@ -1,18 +1,20 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { getStream } from '../../repositories/recurring';
 import { useConnectedData } from '../connect/use-connected-data';
 import { EntryRow } from '../finance/EntryRow';
-import { CacheNotice, Action, Card, ChoiceList, HeroValue, Screen, Section, styles } from '../finance/ui';
+import { CacheNotice, Action, Card, ChoiceList, AmountCard, Screen, Section, Input } from '../../components/ui';
 import { estimate, flowNames, frequencies, type Frequency, frequencyLabels, type Stream, statusNames } from './model';
 import { useRecurringChange } from './RecurringEditor';
 
 type Detail = Awaited<ReturnType<typeof getStream>>;
 
 export function RecurringDetailScreen() {
+  const { styles } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [page, setPage] = useState(0);
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) =>
@@ -29,11 +31,9 @@ export function RecurringDetailScreen() {
   }
   return (
     <Screen title={stream.name} detail subtitle={stream.account + ' · ' + statusNames[stream.status]}>
-      <Card hero>
-        <Text style={styles.heroLabel}>{flowNames[stream.flow]} · {frequencyLabels[stream.frequency]}</Text>
-        <HeroValue>{formatBalance(stream.amount, stream.currency)}</HeroValue>
-        <Text style={styles.heroNote}>{stream.status === 'dismissed' ? 'Removed from upcoming activity' : estimate(stream)}</Text>
-      </Card>
+      <AmountCard label={flowNames[stream.flow] + ' · ' + frequencyLabels[stream.frequency]}
+        value={formatBalance(stream.amount, stream.currency)}
+        note={stream.status === 'dismissed' ? 'Removed from upcoming activity' : estimate(stream)} />
       <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
       {online && failed && <Text style={styles.error} accessibilityRole="alert">Could not refresh. Check your connection.</Text>}
       {online && failed && <Action label="Retry schedule" onPress={reload} />}
@@ -49,6 +49,7 @@ export function RecurringDetailScreen() {
 function Editor({ stream, mode, reload, entries }: {
   stream: Stream; mode: ConnectionMode; reload: () => void; entries: Detail['entries'];
 }) {
+  const { styles } = useTheme();
   const [name, setName] = useState(stream.name_override ?? '');
   const [frequency, setFrequency] = useState<Frequency | null>(stream.frequency_override);
   const { save, message, busy } = useRecurringChange(mode, stream);
@@ -71,8 +72,8 @@ function Editor({ stream, mode, reload, entries }: {
     <Section title="Schedule">
       <Card>
         <Text style={styles.inputLabel}>Display name</Text>
-        <TextInput accessibilityLabel="Stream name" value={name} placeholder={stream.detected_name} maxLength={160}
-          style={styles.input} onChangeText={setName} />
+        <Input accessibilityLabel="Stream name" value={name} placeholder={stream.detected_name} maxLength={160}
+          onChangeText={setName} />
         <ChoiceList label="Frequency" options={options} selected={frequency ?? 'auto'}
           onSelect={(value) => setFrequency(value === 'auto' ? null : value as Frequency)} />
         <Action label="Save schedule" emphasis disabled={!dirty || busy}

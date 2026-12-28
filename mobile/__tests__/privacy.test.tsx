@@ -5,6 +5,9 @@ import { AppState, type AppStateStatus, Text } from 'react-native';
 
 import { PrivacyGate } from '../src/features/auth/PrivacyGate';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 jest.mock('../src/lib/supabase', () => ({ supabase: null }));
 jest.mock('../src/features/privacy/export', () => ({ clearTemporaryExports: jest.fn() }));
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn() }));
@@ -26,6 +29,7 @@ test('locked launch hides all children until a successful prompt and relocks on 
     .mockResolvedValueOnce({ success: false, error: 'user_cancel' })
     .mockResolvedValueOnce({ success: true });
   await render(<PrivacyGate signedIn><Text>Private balance</Text></PrivacyGate>);
+  expect(await screen.findByText('Finly is locked')).toBeVisible();
   expect(screen.queryByText('Private balance')).toBeNull();
   await fireEvent.press(await screen.findByText('Unlock'));
   expect(screen.queryByText('Private balance')).toBeNull();

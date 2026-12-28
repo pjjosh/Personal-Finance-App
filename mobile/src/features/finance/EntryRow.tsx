@@ -1,6 +1,6 @@
 import { formatBalance } from '../../repositories/connected-accounts';
 import type { Entry } from '../../repositories/ledger';
-import { Row } from './ui';
+import { Row } from '../../components/ui';
 
 export function flowLabel(entry: Entry) {
   if (entry.cashflow_source === 'card_payment') return 'Card payment';

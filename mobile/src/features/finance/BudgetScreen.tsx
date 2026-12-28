@@ -1,15 +1,17 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { type Allocation, type BudgetMonth, changeBudget, getBudgetMonth, sections } from '../../repositories/budgets';
 import { type ConnectionMode } from '../../repositories/connected-accounts';
 import { BudgetEditor } from '../budgeting/BudgetEditor';
 import { BudgetProgress, CategoryTotals, MonthlyMetrics } from '../budgeting/Summary';
 import { labelMonth, rateLabel, shiftMonth } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, Row, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, Row, Screen, Section } from '../../components/ui';
 
 export function BudgetScreen() {
+  const { styles } = useTheme();
   // Keep a refresh for the same month visible, but never reuse a different
   // month's data or the pre-save version while a new request is pending.
   const [request, setRequest] = useState<{ month: string | null }>({ month: null });

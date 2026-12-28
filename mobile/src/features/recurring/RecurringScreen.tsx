@@ -2,11 +2,12 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { pageSize } from '../../repositories/ledger';
 import { getStreams, getUpcoming } from '../../repositories/recurring';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, ChoiceList, Row, Screen, styles } from '../finance/ui';
+import { CacheNotice, Action, Card, ChoiceList, Row, Screen } from '../../components/ui';
 import { estimate, flowNames, frequencyLabels, type Status, statusNames } from './model';
 import { ForecastRows } from './Upcoming';
 
@@ -14,6 +15,7 @@ const sections = { upcoming: 'Upcoming', ...statusNames };
 type Filter = Status | 'upcoming';
 
 export function RecurringScreen() {
+  const { styles } = useTheme();
   const { status } = useLocalSearchParams<{ status?: string }>();
   const [filter, setFilter] = useState<Filter>(status === 'candidate' ? 'candidate' : 'upcoming');
   const [page, setPage] = useState(0);

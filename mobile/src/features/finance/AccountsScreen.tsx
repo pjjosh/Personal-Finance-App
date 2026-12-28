@@ -1,14 +1,16 @@
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { getConnectedAccounts, formatBalance } from '../../repositories/connected-accounts';
 import { getDiagnostics } from '../../repositories/sync';
 import { accountHealth } from '../sync/model';
 import { useConnectedData } from '../connect/use-connected-data';
 import { accountGroup, accountGroups, healthLabel } from '../investments/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
-import { CacheNotice, Action, Card, LinkText, Row, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, LinkText, Row, Screen, Section } from '../../components/ui';
 
 export function AccountsScreen() {
+  const { styles } = useTheme();
   const { state, data: connectedAccounts, failed, reload, cached, online, fetchedAt } = useConnectedData(['accounts'], getConnectedAccounts);
   const live = state?.mode === 'production';
 

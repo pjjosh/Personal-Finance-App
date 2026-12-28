@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { type Allocation, type BudgetMonth, type BudgetSection, sections } from '../../repositories/budgets';
-import { Action, Card, ChoiceList, Section, styles } from '../finance/ui';
+import { Action, Card, ChoiceList, Section, Input } from '../../components/ui';
 import { parseTarget, targetInput } from './model';
 
 type Draft = { section: BudgetSection; value: string };
@@ -17,6 +18,7 @@ export function BudgetEditor({ report, busy, readOnly, onSave, onCancel, onDelet
   onDelete: () => void;
   failed: boolean;
 }) {
+  const { styles } = useTheme();
   const [draft, setDraft] = useState<Record<string, Draft>>(() => {
     const initial: Record<string, Draft> = {};
     for (const line of report.categories) {
@@ -56,9 +58,9 @@ export function BudgetEditor({ report, busy, readOnly, onSave, onCancel, onDelet
       if (!line) return null;
       return <Card key={id}>
         <Text style={styles.inputLabel}>{name} target ({report.currency})</Text>
-        <TextInput value={line.value} onChangeText={(value) => update(id, { ...line, value })}
+        <Input value={line.value} onChangeText={(value) => update(id, { ...line, value })}
           accessibilityLabel={name + ' target'} keyboardType="decimal-pad" editable={!busy}
-          style={styles.input} placeholder="0" maxLength={24} />
+          placeholder="0" maxLength={24} />
         <ChoiceList label={name + ' section'} selected={line.section} options={choices}
           onSelect={(section) => { if (!busy) update(id, { ...line, section: section as BudgetSection }); }} />
         <Action label={'Remove ' + name} onPress={() => update(id)} disabled={busy} />

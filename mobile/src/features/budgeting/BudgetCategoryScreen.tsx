@@ -2,16 +2,18 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { getBudgetActivity, getBudgetMonth } from '../../repositories/budgets';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { pageSize } from '../../repositories/ledger';
 import { useConnectedData } from '../connect/use-connected-data';
 import { EntryRow } from '../finance/EntryRow';
-import { CacheNotice, Action, Card, Screen, styles } from '../finance/ui';
+import { CacheNotice, Action, Card, Screen } from '../../components/ui';
 import { CategoryTotals } from './Summary';
 import { labelMonth, shiftMonth } from './model';
 
 export function BudgetCategoryScreen() {
+  const { styles } = useTheme();
   const { id, month } = useLocalSearchParams<{ id: string; month: string }>();
   const [page, setPage] = useState(0);
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => {

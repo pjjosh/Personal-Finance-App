@@ -1,14 +1,15 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Switch, Text, TextInput } from 'react-native';
+import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { type Entry, getDetail, saveLedger } from '../../repositories/ledger';
 import { useFinance } from '../connect/FinanceProvider';
 import { useConnectedData } from '../connect/use-connected-data';
 import { TransactionRecurring } from '../recurring/RecurringEditor';
 import { EntryRow, flowLabel } from './EntryRow';
-import { CacheNotice, Action, Card, ChoiceList, HeroValue, LinkText, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, ChoiceList, AmountCard, LinkText, Screen, Section, Input, Toggle } from '../../components/ui';
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getDetail>>>;
 const flows = ['auto', 'expense', 'income', 'transfer', 'investment', 'adjustment'].map((value) => ({
@@ -16,6 +17,7 @@ const flows = ['auto', 'expense', 'income', 'transfer', 'investment', 'adjustmen
 }));
 
 export function ConnectedDetailScreen() {
+  const { styles } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const read = useCallback((mode: ConnectionMode, signal: AbortSignal) => getDetail(mode, signal, id), [id]);
   const { data, state, failed, reload, cached, online, fetchedAt, readOnly } = useConnectedData(['detail', id], read);
@@ -24,17 +26,14 @@ export function ConnectedDetailScreen() {
       <Text style={styles.muted}>{failed && !online ? 'This transaction is not saved on this device.' : failed ? 'Unable to load transaction.' : data === null ?
         'This transaction is no longer available. A posted entry may have replaced it.' : 'Loading…'}</Text>
       <Action label="Refresh" onPress={reload} />
-      <LinkText href="/transactions">Open Transactions</LinkText>
+      <LinkText href="/transactions">Open Activity</LinkText>
     </Screen>;
   }
   const { entry } = data;
   return (
     <Screen title={entry.merchant} subtitle={entry.account} detail>
-      <Card hero>
-        <Text style={styles.heroLabel}>{entry.pending ? 'Pending' : 'Posted'} · {entry.date}</Text>
-        <HeroValue>{formatBalance(entry.amount, entry.currency)}</HeroValue>
-        <Text style={styles.heroNote}>{flowLabel(entry)} · {entry.category ?? 'Uncategorized'}</Text>
-      </Card>
+      <AmountCard label={(entry.pending ? 'Pending' : 'Posted') + ' · ' + entry.date}
+        value={formatBalance(entry.amount, entry.currency)} note={flowLabel(entry) + ' · ' + (entry.category ?? 'Uncategorized')} />
       <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
       {online && failed && <Text accessibilityRole="alert" style={styles.error}>Could not refresh. Check your connection.</Text>}
       {online && failed && <Action label="Retry transaction" onPress={reload} />}
@@ -47,6 +46,7 @@ export function ConnectedDetailScreen() {
 function Editor({ detail: { entry, options, related }, mode, reload, readOnly }: {
   detail: Detail; mode: ConnectionMode; reload: () => void; readOnly: boolean;
 }) {
+  const { styles } = useTheme();
   const { store } = useFinance();
   const initialCategory = entry.category_source === 'manual' ? entry.category_id ?? '' : '';
   const initialFlow = entry.cashflow_source === 'manual' ? entry.flow : 'auto';
@@ -109,12 +109,12 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
           options={[{ value: '', label: 'Automatic' }, ...options]} />
         {!entry.transfer_group_id && <ChoiceList label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
         <Text style={styles.inputLabel}>Exclude from budget and savings</Text>
-        <Switch accessibilityLabel="Exclude from budget and savings" value={excluded} onValueChange={setExcluded} disabled={busy} />
+        <Toggle accessibilityLabel="Exclude from budget and savings" value={excluded} onValueChange={setExcluded} disabled={busy} />
         <Text style={styles.inputLabel}>Merchant override</Text>
-        <TextInput accessibilityLabel="Merchant override" value={merchant} onChangeText={setMerchant}
-          style={styles.input} maxLength={160} placeholder={entry.original_merchant ?? 'Original merchant'} />
+        <Input accessibilityLabel="Merchant override" value={merchant} onChangeText={setMerchant}
+          maxLength={160} placeholder={entry.original_merchant ?? 'Original merchant'} />
         <Text style={styles.inputLabel}>Note</Text>
-        <TextInput accessibilityLabel="Note" value={note} onChangeText={setNote} multiline maxLength={2000} style={styles.input} />
+        <Input accessibilityLabel="Note" value={note} onChangeText={setNote} multiline maxLength={2000} />
         {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Retry or refresh to check for changes.</Text>}
         {failed && <Action label="Discard draft and refresh" onPress={() => {
           setExcluded(entry.excluded_from_budget);

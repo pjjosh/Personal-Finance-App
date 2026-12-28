@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop } from 'react-native-svg';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { formatBalance } from '../../repositories/connected-accounts';
 import type { BalanceReport } from '../../repositories/net-worth';
-import { palette, styles } from '../finance/ui';
 import { chartPoints, dateLabel, periodChange } from './model';
 
 export function BalanceChart({ report }: { report: BalanceReport }) {
+  const { styles, colors } = useTheme();
   const [selected, select] = useState<string>();
   const [width, setWidth] = useState(0);
   const { points, accounts, currency } = report;
@@ -48,17 +49,17 @@ export function BalanceChart({ report }: { report: BalanceReport }) {
       <Svg width="100%" height={120} viewBox="0 0 320 120" preserveAspectRatio="none" pointerEvents="none">
         <Defs>
           <LinearGradient id="wash" x1="0%" x2="0%" y1="0%" y2="100%">
-            <Stop offset="0" stopColor={palette.accent} stopOpacity=".18" />
-            <Stop offset="1" stopColor={palette.accent} stopOpacity="0" />
+            <Stop offset="0" stopColor={colors.primary} stopOpacity=".18" />
+            <Stop offset="1" stopColor={colors.primary} stopOpacity="0" />
           </LinearGradient>
         </Defs>
-        {[10, 60, 110].map(y => <Line key={y} x1={6} x2={314} y1={y} y2={y} stroke={palette.border} strokeDasharray="3 5" />)}
+        {[10, 60, 110].map(y => <Line key={y} x1={6} x2={314} y1={y} y2={y} stroke={colors.border} strokeDasharray="3 5" />)}
         {!gap && <Path d={path + ' L314 120 L6 120 Z'} fill="url(#wash)" />}
-        <Path d={path} fill="none" stroke={palette.accent} strokeWidth={2.5} strokeLinejoin="round" />
+        <Path d={path} fill="none" stroke={colors.primary} strokeWidth={2.5} strokeLinejoin="round" />
         {gap && plot.map((p, i) => p.segment !== plot[i - 1]?.segment &&
-          p.segment !== plot[i + 1]?.segment && <Circle key={p.date} cx={p.x} cy={p.y} r={3} fill={palette.accent} />)}
-        <Line x1={point.x} x2={point.x} y1={0} y2={118} stroke={palette.accent} strokeDasharray="3 3" />
-        <Circle cx={point.x} cy={point.y} r={5} fill={palette.accent} stroke="white" strokeWidth={2} />
+          p.segment !== plot[i + 1]?.segment && <Circle key={p.date} cx={p.x} cy={p.y} r={3} fill={colors.primary} />)}
+        <Line x1={point.x} x2={point.x} y1={0} y2={118} stroke={colors.primary} strokeDasharray="3 3" />
+        <Circle cx={point.x} cy={point.y} r={5} fill={colors.primary} stroke={colors.surface} strokeWidth={2} />
       </Svg>
     </Pressable>
     <View style={local.row}>

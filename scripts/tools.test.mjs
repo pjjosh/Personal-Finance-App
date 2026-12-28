@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { link, openHosted } from './link.mjs';
 import { buildArgs } from './install-iphone.mjs';
@@ -228,5 +229,53 @@ test('live investment linking waits for the server and requires a matching broke
     });
     assert.equal(ok, true);
     assert.equal(opened, true);
+  }
+});
+
+function readProjectFile(path) {
+  return readFileSync(new URL('../' + path, import.meta.url));
+}
+
+test('Finly uses approved iOS assets and preserves installer and callback identity', () => {
+  const { expo } = JSON.parse(readProjectFile('mobile/app.json'));
+  assert.equal(expo.name.replaceAll(' ', ''), 'PersonalFinance');
+  assert.equal(expo.slug, 'personal-finance');
+  assert.equal(expo.scheme, 'personalfinance');
+  assert.equal(expo.ios.bundleIdentifier, 'com.pranav-j4.personal-finance');
+  assert.equal(expo.ios.infoPlist.CFBundleDisplayName, 'Finly');
+  assert.equal(expo.userInterfaceStyle, 'automatic');
+  const [, splash] = expo.plugins.find(plugin => plugin[0] === 'expo-splash-screen');
+  assert.equal(splash.backgroundColor, '#142E27');
+  assert.deepEqual(readProjectFile('mobile/' + expo.icon), readProjectFile('docs/finly-design/assets/finly-icon.png'));
+  assert.deepEqual(readProjectFile('mobile/' + splash.image), readProjectFile('docs/finly-design/assets/finly-splash-mark.png'));
+  const template = readProjectFile('supabase/templates/magic_link.html').toString();
+  assert.ok(template.includes('href="{{ .ConfirmationURL }}"'));
+  assert.ok(template.includes('{{ .Token }}'));
+});
+
+test('Finly tokens match the design kit and text meets 4.5:1 contrast in both modes', () => {
+  const tokens = JSON.parse(readProjectFile('mobile/src/theme/tokens.json'));
+  assert.deepEqual(tokens, JSON.parse(readProjectFile('docs/finly-design/theme-tokens.json')));
+  function luminance(hex) {
+    const [r, g, b] = hex.slice(1).match(/../g).map(byte => {
+      const channel = parseInt(byte, 16) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  for (const colors of [tokens.light, tokens.dark]) {
+    function check(foreground, background) {
+      const a = luminance(colors[foreground]);
+      const b = luminance(colors[background]);
+      assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, foreground + ' on ' + background);
+    }
+    for (const background of ['background', 'surface', 'navigation']) {
+      for (const color of ['text', 'textMuted', 'primary', 'negative']) check(color, background);
+    }
+    check('onPrimary', 'primary');
+    check('text', 'primarySoft');
+    check('onHero', 'hero');
+    check('onHeroMuted', 'hero');
+    check('warning', 'warningBackground');
   }
 });

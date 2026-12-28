@@ -1,14 +1,17 @@
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { minimumTouchTarget, radius, spacing } from '../../theme/styles';
+import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { getNetWorth, type HistoryRange, ranges } from '../../repositories/net-worth';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, HeroValue, Metric, palette, styles } from '../finance/ui';
+import { CacheNotice, Action, Card, Amount, Metric } from '../../components/ui';
 import { BalanceChart } from './BalanceChart';
 import { staleBalance } from './model';
 
 export function BalanceHistory({ accountId, compact = false }: { accountId?: string; compact?: boolean }) {
+  const { styles, colors } = useTheme();
   const [range, setRange] = useState<HistoryRange>('1M');
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
     range, accountId, report: await getNetWorth(mode, signal, range, accountId),
@@ -18,7 +21,7 @@ export function BalanceHistory({ accountId, compact = false }: { accountId?: str
   const ready = data?.range === range && report;
   const showChart = !compact && report && report.accounts > 0;
   const stale = staleBalance(report?.oldest, viewedAt);
-  return <View style={{ gap: 10 }}>
+  return <View style={{ gap: spacing.md }}>
     <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
     {!online && failed && range !== '1M' && <Action label="Return to one month" onPress={() => setRange('1M')} />}
     {online && failed && <Card>
@@ -29,7 +32,7 @@ export function BalanceHistory({ accountId, compact = false }: { accountId?: str
     {report && !accountId && <Card hero>
       <Text style={styles.heroLabel}>{state?.mode === 'sandbox' ? 'Sandbox net worth' : 'Net worth'}</Text>
       {!report.accounts ? <Text style={styles.heroNote}>No visible connected accounts.</Text> : <>
-        <HeroValue>{formatBalance(report.total, report.currency)}</HeroValue>
+        <Amount variant="heroValue">{formatBalance(report.total, report.currency)}</Amount>
         {report.included < report.accounts && <Text style={styles.heroNote}>
           Partial total · {report.included} of {report.accounts} accounts have a known {report.currency} balance.
         </Text>}
@@ -46,7 +49,7 @@ export function BalanceHistory({ accountId, compact = false }: { accountId?: str
       <View style={local.ranges}>
         {ranges.map(value => <Pressable key={value} accessibilityRole="button"
           accessibilityState={{ selected: range === value }} onPress={() => setRange(value)}
-          style={[local.range, range === value && styles.selected]}>
+          style={[local.range, { borderColor: colors.border }, range === value && styles.selected]}>
           <Text style={styles.choiceText}>{value}</Text>
         </Pressable>)}
       </View>
@@ -57,7 +60,7 @@ export function BalanceHistory({ accountId, compact = false }: { accountId?: str
 }
 
 const local = StyleSheet.create({
-  ranges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  range: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', minWidth: 42, minHeight: 44,
-    borderRadius: 12, borderWidth: 1, borderColor: palette.border },
+  ranges: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  range: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', minWidth: minimumTouchTarget, minHeight: minimumTouchTarget,
+    borderRadius: radius.control, borderWidth: 1 },
 });

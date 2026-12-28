@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Button, StyleSheet, Text, TextInput } from 'react-native';
 
+import { Action, AppText, Input } from '../../src/components/ui';
 import { AuthScreen } from '../../src/features/auth/AuthScreen';
 import { authCallbackUrl, supabase } from '../../src/lib/supabase';
 
@@ -31,7 +31,7 @@ export default function SignInScreen() {
 
   return (
     <AuthScreen title="Sign in">
-      <TextInput
+      <Input
         accessibilityLabel="Email address"
         autoCapitalize="none"
         autoComplete="email"
@@ -40,20 +40,15 @@ export default function SignInScreen() {
         onChangeText={setEmail}
         onSubmitEditing={sendLink}
         placeholder="Email address"
-        style={styles.email}
       />
-      <Button
+      <Action emphasis
         disabled={!supabase || !email.trim() || sending}
         onPress={sendLink}
-        title={sending ? 'Sending…' : 'Send sign-in link'}
+        label={sending ? 'Sending…' : 'Send sign-in link'}
       />
-      <Text accessibilityRole="alert">
+      <AppText accessibilityRole="alert">
         {supabase ? message : 'Set the Supabase URL and publishable key in the mobile app environment.'}
-      </Text>
+      </AppText>
     </AuthScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  email: { borderWidth: 1, borderColor: '#888', borderRadius: 8, padding: 12, fontSize: 16 },
-});

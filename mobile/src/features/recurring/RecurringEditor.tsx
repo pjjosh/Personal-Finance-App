@@ -1,15 +1,17 @@
 import { useCallback, useState } from 'react';
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import type { Entry } from '../../repositories/ledger';
 import { changeRecurring, getTransactionStream } from '../../repositories/recurring';
 import { useFinance } from '../connect/FinanceProvider';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, Card, ChoiceList, LinkText, Section, styles } from '../finance/ui';
+import { Action, Card, ChoiceList, LinkText, Section } from '../../components/ui';
 import { frequencies, type Frequency, statusNames } from './model';
 
 export function useRecurringChange(mode: ConnectionMode, target: Pick<Entry, 'id' | 'updated_at'>) {
+  const { styles } = useTheme();
   const { online, store } = useFinance();
   const [state, setState] = useState<'ready' | 'saving' | 'saved' | 'failed'>('ready');
   async function save(decision: Parameters<typeof changeRecurring>[2]) {
@@ -30,6 +32,7 @@ export function useRecurringChange(mode: ConnectionMode, target: Pick<Entry, 'id
 }
 
 export function TransactionRecurring({ entry }: { entry: Entry }) {
+  const { styles } = useTheme();
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
     id: entry.id, option: await getTransactionStream(mode, signal, entry.id),
   }), [entry.id]);
@@ -52,6 +55,7 @@ export function TransactionRecurring({ entry }: { entry: Entry }) {
 }
 
 function CreateStream({ entry, mode, reload }: { entry: Entry; mode: ConnectionMode; reload: () => void }) {
+  const { styles } = useTheme();
   const [open, setOpen] = useState(false);
   const [frequency, setFrequency] = useState<Frequency>('monthly');
   const { save, message, busy } = useRecurringChange(mode, entry);

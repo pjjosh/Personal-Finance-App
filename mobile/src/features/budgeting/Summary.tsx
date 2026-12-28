@@ -1,11 +1,13 @@
 import { Text, View } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import type { BudgetCategory, BudgetMonth } from '../../repositories/budgets';
 import { formatBalance } from '../../repositories/connected-accounts';
-import { Card, Metric, Progress, styles } from '../finance/ui';
+import { Card, Metric, Progress } from '../../components/ui';
 import { rateLabel } from './model';
 
 export function MonthlyMetrics({ report, showAllocation = false }: { report: BudgetMonth; showAllocation?: boolean }) {
+  const { styles } = useTheme();
   const money = (amount: string) => formatBalance(amount, report.currency);
   return <Card>
     <View style={styles.metrics}>
@@ -20,6 +22,7 @@ export function MonthlyMetrics({ report, showAllocation = false }: { report: Bud
 }
 
 export function BudgetProgress({ report }: { report: BudgetMonth }) {
+  const { styles } = useTheme();
   const money = (amount: string) => formatBalance(amount, report.currency);
   return <Card>
     <Text style={styles.body}>{money(report.committed)} committed{report.version && ' of ' + money(report.target)}</Text>
@@ -29,6 +32,7 @@ export function BudgetProgress({ report }: { report: BudgetMonth }) {
 }
 
 export function CategoryTotals({ line, currency }: { line: BudgetCategory; currency: string }) {
+  const { styles } = useTheme();
   const money = (amount: string) => formatBalance(amount, currency);
   return <>
     {line.progress !== null && <Progress label={line.name + ' committed'} basisPoints={Number(line.progress)} />}

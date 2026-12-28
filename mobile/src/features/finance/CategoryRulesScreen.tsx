@@ -1,16 +1,18 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Switch, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { getRules, type Rule, ruleKinds, saveLedger } from '../../repositories/ledger';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, ChoiceList, Screen, styles } from './ui';
+import { CacheNotice, Action, Card, ChoiceList, Screen, Input, Toggle } from '../../components/ui';
 
 type Rules = Awaited<ReturnType<typeof getRules>>;
 const kinds = Object.entries(ruleKinds).map(([value, label]) => ({ value, label }));
 
 export function CategoryRulesScreen() {
+  const { styles } = useTheme();
   const { source } = useLocalSearchParams<{ source?: string }>();
   const read = useCallback((mode: ConnectionMode, signal: AbortSignal) => getRules(mode, signal, source), [source]);
   const { data, state, failed, reload, cached, online, fetchedAt, readOnly, changed: invalidate } = useConnectedData(['rules', source ?? null], read);
@@ -48,6 +50,7 @@ export function CategoryRulesScreen() {
 function RuleEditor({ data, rule, mode, close }: {
   data: Rules; rule: Rule | null; mode: ConnectionMode; close: (changed: boolean) => void;
 }) {
+  const { styles } = useTheme();
   const source = rule ? null : data.source;
   const [kind, setKind] = useState<string>(rule?.rule_type ?? (source && !source.original_merchant ? 'description_contains' : 'merchant_exact'));
   const [term, setTerm] = useState(rule?.match_value ?? source?.original_merchant ?? source?.description ?? '');
@@ -79,15 +82,15 @@ function RuleEditor({ data, rule, mode, close }: {
       if (source) setTerm((value === 'description_contains' ? source.description : source.original_merchant) ?? '');
     }} />
     {kind === 'account' ? <ChoiceList label="Account" options={data.accounts} selected={account} onSelect={setAccount} /> :
-      <TextInput accessibilityLabel="Match text" placeholder="Match text" style={styles.input}
+      <Input accessibilityLabel="Match text" placeholder="Match text"
         value={term} maxLength={160} onChangeText={setTerm} />}
     <ChoiceList label="Assign category" options={data.options} selected={category} onSelect={setCategory} />
     <Text style={styles.inputLabel}>Priority (0–9999)</Text>
-    <TextInput accessibilityLabel="Priority" keyboardType="number-pad" maxLength={4} value={priority}
-      onChangeText={setPriority} style={styles.input} />
+    <Input accessibilityLabel="Priority" keyboardType="number-pad" maxLength={4} value={priority}
+      onChangeText={setPriority} />
     <View style={styles.row}>
       <Text style={[styles.rowLabel, styles.inputLabel]}>Enabled</Text>
-      <Switch accessibilityLabel="Enabled" value={active} onValueChange={setActive} />
+      <Toggle accessibilityLabel="Enabled" value={active} onValueChange={setActive} />
     </View>
     {failed && <Text style={styles.error} accessibilityRole="alert">Could not save. Retry or cancel to refresh.</Text>}
     <Action label="Save rule" emphasis disabled={busy || !valid} onPress={() => save(false)} />

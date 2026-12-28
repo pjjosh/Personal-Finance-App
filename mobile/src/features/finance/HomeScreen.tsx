@@ -1,5 +1,6 @@
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { getBudgetMonth } from '../../repositories/budgets';
 import { BudgetProgress, MonthlyMetrics } from '../budgeting/Summary';
 import { labelMonth } from '../budgeting/model';
@@ -7,12 +8,13 @@ import { useConnectedData } from '../connect/use-connected-data';
 import { Upcoming } from '../recurring/Upcoming';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { ActivityResults } from './ActivityResults';
-import { CacheNotice, Action, Card, LinkText, Row, Screen, Section, styles } from './ui';
+import { CacheNotice, Action, Card, LinkText, Row, Screen, Section } from '../../components/ui';
 
 export function HomeScreen() {
+  const { styles } = useTheme();
   const { data, failed, reload, state, cached, online, fetchedAt } = useConnectedData(['budget', null], getBudgetMonth);
   return (
-    <Screen title="Home" subtitle={data && labelMonth(data.month) + (state?.mode === 'production' ? ' · Connected' : ' · Sandbox')}>
+    <Screen branded title="Overview" subtitle={data && labelMonth(data.month) + (state?.mode === 'production' ? ' · Connected' : ' · Sandbox')}>
       <BalanceHistory />
       <Section title={cached && data ? labelMonth(data.month) : 'This month'} action={<LinkText href="/budget">Open Budget</LinkText>}>
         <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />

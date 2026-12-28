@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { supabase } from '../../lib/supabase';
 import { useDeviceLock } from '../auth/PrivacyGate';
 import { useFinance } from '../connect/FinanceProvider';
-import { Action, Card, Row, Screen, Section, styles } from './ui';
+import { Action, Card, Row, Screen, Section, ChoiceList, ErrorState } from '../../components/ui';
 
 export function SettingsScreen() {
+  const { styles, preference, setPreference, saveFailed } = useTheme();
   const lock = useDeviceLock();
   const { store, email } = useFinance();
   const [cache, setCache] = useState('');
@@ -36,6 +38,13 @@ export function SettingsScreen() {
           <Row title="Sync status" subtitle="Institution updates and recent issues" href="/sync-status" />
           <Action disabled={signingOut} onPress={signOut} label={signingOut ? 'Signing out…' : 'Sign out'} />
           {failed && <Text accessibilityRole="alert" style={styles.error}>Could not sign out. Try again.</Text>}
+        </Card>
+      </Section>
+      <Section title="Appearance">
+        <Card>
+          <ChoiceList label="Theme" selected={preference} onSelect={setPreference}
+            options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
+          {saveFailed && <ErrorState>Theme changed for this session. Select it again to retry saving.</ErrorState>}
         </Card>
       </Section>
       <Section title="Privacy and data">

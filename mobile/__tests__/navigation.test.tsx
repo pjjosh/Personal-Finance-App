@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import tokens from '../src/theme/tokens.json';
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { getDiagnostics } from '../src/repositories/sync';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
@@ -153,7 +155,8 @@ test('shows Mac instructions and reloads discovered accounts on return', async (
   expect(await screen.findByText('Sandbox net worth')).toBeVisible();
 });
 
-test('opens on Home and switches screens using the five tabs', async () => {
+test.each(['light', 'dark'] as const)('opens Home and switches all five tabs in %s mode', async mode => {
+  jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(mode);
   await renderRouter('./app');
   expect(screen.getByLabelText('Restoring session')).toBeVisible();
   expect(screen.queryByTestId('tab-index')).toBeNull();
@@ -161,20 +164,21 @@ test('opens on Home and switches screens using the five tabs', async () => {
   const user = userEvent.setup();
 
   expect(screen).toHavePathname('/');
-  expect(screen.getByRole('header', { name: 'Home' })).toBeVisible();
+  expect(screen.getByRole('header', { name: 'Overview' })).toBeVisible();
 
   const destinations = [
-    { tab: 'transactions', path: '/transactions', heading: 'Transactions' },
+    { tab: 'transactions', path: '/transactions', heading: 'Activity' },
     { tab: 'budget', path: '/budget', heading: 'Budget' },
     { tab: 'accounts', path: '/accounts', heading: 'Accounts' },
     { tab: 'settings', path: '/settings', heading: 'Settings' },
-    { tab: 'index', path: '/', heading: 'Home' },
+    { tab: 'index', path: '/', heading: 'Overview' },
   ];
 
   for (const { tab, path, heading } of destinations) {
     await user.press(screen.getByTestId(`tab-${tab}`));
     expect(screen).toHavePathname(path);
     expect(screen.getByRole('header', { name: heading })).toBeVisible();
+    expect(screen.getByRole('header', { name: heading })).toHaveStyle({ color: tokens[mode].text });
   }
 });
 
@@ -208,7 +212,7 @@ test('exchanges the callback code, opens the tabs, and signs out', async () => {
   await renderRouter('./app', { initialUrl: '/auth-callback?code=auth-code&sb_flow_id=flow-id' });
   await act(() => emitAuth('INITIAL_SESSION', null));
 
-  expect(await screen.findByRole('header', { name: 'Home' })).toBeVisible();
+  expect(await screen.findByRole('header', { name: 'Overview' })).toBeVisible();
   expect(auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
   expect(auth.exchangeCodeForSession).toHaveBeenCalledWith('auth-code', { flowId: 'flow-id' });
   expect(screen).toHavePathname('/');
@@ -939,4 +943,45 @@ test('saving from Home refreshes both the preview and the main ledger with the s
   await user.press(screen.getByTestId('tab-transactions'));
   expect(await screen.findByText(saved.merchant)).toBeVisible();
   expect(screen.queryByText(connected.merchant)).toBeNull();
+});
+
+test('appearance updates tabs and transaction details without changing routes or the ledger', async () => {
+  await AsyncStorage.removeItem('finly.appearance');
+  jest.mocked(getActivity).mockResolvedValue({ rows: [connected], count: 1 });
+  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
+  await renderRouter('./app', { initialUrl: '/settings' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByRole('button', { name: 'System', selected: true })).toBeVisible();
+  const user = userEvent.setup();
+  await user.press(screen.getByText('Dark'));
+  expect(screen.getByRole('header', { name: 'Settings' })).toHaveStyle({ color: tokens.dark.text });
+  expect(await AsyncStorage.getItem('finly.appearance')).toBe('dark');
+  await user.press(screen.getByTestId('tab-transactions'));
+  expect(screen).toHavePathname('/transactions');
+  expect(screen.getByRole('header', { name: 'Activity' })).toHaveStyle({ color: tokens.dark.text });
+  expect(screen.getByLabelText('Search merchants').props.keyboardAppearance).toBe('dark');
+  await user.press(await screen.findByText(connected.merchant));
+  expect(await screen.findByLabelText('Note')).toHaveStyle({ backgroundColor: tokens.dark.surface });
+  expect(screen.getByText('-$12.34')).toHaveStyle({ color: tokens.dark.onHero });
+  await act(() => router.back());
+  await user.press(screen.getByTestId('tab-settings'));
+  await user.press(screen.getByText('Light'));
+  expect(screen.getByRole('header', { name: 'Settings' })).toHaveStyle({ color: tokens.light.text });
+  await user.press(screen.getByText('System'));
+  expect(await AsyncStorage.getItem('finly.appearance')).toBe('system');
+  expect(saveLedger).not.toHaveBeenCalled();
+});
+
+test('a saved dark preference reaches signed-out screens and preserves the callback guard', async () => {
+  await AsyncStorage.setItem('finly.appearance', 'dark');
+  try {
+    await renderRouter('./app', { initialUrl: '/transactions' });
+    await act(() => emitAuth('INITIAL_SESSION', null));
+    expect(await screen.findByRole('header', { name: 'Sign in' })).toHaveStyle({ color: tokens.dark.text });
+    expect(screen.getByLabelText('Email address').props.keyboardAppearance).toBe('dark');
+    expect(screen.queryByTestId('tab-transactions')).toBeNull();
+    expect(getActivity).not.toHaveBeenCalled();
+  } finally {
+    await AsyncStorage.removeItem('finly.appearance');
+  }
 });

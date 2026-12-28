@@ -1,15 +1,17 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { supabase } from '../../lib/supabase';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { deleteData, type Format, type Preview, previewDeletion } from '../../repositories/data-actions';
 import { useFinance } from '../connect/FinanceProvider';
-import { Action, Card, Row, Screen, styles } from '../finance/ui';
+import { Action, Card, Row, Screen, Input } from '../../components/ui';
 import { clearTemporaryExports, exportData } from './export';
 
 export function ExportScreen() {
+  const { styles } = useTheme();
   const { online, store } = useFinance();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,6 +57,7 @@ const problems = {
 };
 
 export function DeleteScreen() {
+  const { styles } = useTheme();
   const { store, online } = useFinance();
   const [scope, setScope] = useState<{ mode: ConnectionMode; preview: Preview }>();
   const [phrase, setPhrase] = useState('');
@@ -110,7 +113,7 @@ export function DeleteScreen() {
         <Text style={styles.body}>{scope.preview.institutions.join(', ') || 'No named institutions'}</Text>
         {scope.preview.resuming && <Text style={styles.error}>Deletion started earlier. Sync is paused. Confirm to resume.</Text>}
         <Text style={styles.inputLabel}>Type {expected} to continue</Text>
-        <TextInput style={styles.input} accessibilityLabel="Deletion confirmation" autoCorrect={false}
+        <Input accessibilityLabel="Deletion confirmation" autoCorrect={false}
           autoCapitalize="characters" value={phrase} editable={!busy} onChangeText={setPhrase} />
       </>}
       {!deleted && <Action label={busy ? 'Working…' : scope ? 'Permanently delete financial data' : 'Review deletion'}

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import type { Key } from '../../lib/cache/storage';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { getDiagnostics } from '../../repositories/sync';
 import { useFinance } from '../connect/FinanceProvider';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, CacheNotice, Card, LinkText, Row, Screen, Section, styles } from '../finance/ui';
+import { Action, CacheNotice, Card, LinkText, Row, Screen, Section } from '../../components/ui';
 import { labels, names } from './model';
 
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : 'None recorded';
@@ -20,6 +21,7 @@ const copies: { title: string; key: Key }[] = [
 ];
 
 function OfflineCopies({ mode, checked }: { mode: ConnectionMode; checked: number }) {
+  const { styles } = useTheme();
   const { store } = useFinance();
   const [timestamps, setTimestamps] = useState<(number | undefined)[]>();
   useEffect(() => {
@@ -46,6 +48,7 @@ function OfflineCopies({ mode, checked }: { mode: ConnectionMode; checked: numbe
 }
 
 export function SyncStatusScreen() {
+  const { styles } = useTheme();
   const { data, failed, reload, cached, online, fetchedAt, state } = useConnectedData(['diagnostics'], getDiagnostics);
   return <Screen title="Sync status" detail subtitle={state?.mode === 'sandbox' ? 'Sandbox' : 'Connected institutions'}>
     <Card>

@@ -2,10 +2,11 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { enableAppSwitcherProtectionAsync, disableAppSwitcherProtectionAsync } from 'expo-screen-capture';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Text } from 'react-native';
+import { AppState, Platform, Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { supabase } from '../../lib/supabase';
-import { Action, styles } from '../finance/ui';
+import { Action, LoadingState } from '../../components/ui';
 import { clearTemporaryExports } from '../privacy/export';
 import { AuthScreen } from './AuthScreen';
 
@@ -15,6 +16,7 @@ const Lock = createContext({ enabled: false, busy: false, error: '', toggle: () 
 export const useDeviceLock = () => useContext(Lock);
 
 export function PrivacyGate({ signedIn, children }: { signedIn: boolean; children: ReactNode }) {
+  const { styles } = useTheme();
   const [enabled, setEnabled] = useState<boolean>();
   const [locked, setLocked] = useState(true);
   const [error, setError] = useState('');
@@ -61,7 +63,7 @@ export function PrivacyGate({ signedIn, children }: { signedIn: boolean; childre
         return;
       }
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: toggle ? 'Change the Personal Finance lock' : 'Unlock Personal Finance',
+        promptMessage: toggle ? 'Change Finly lock settings' : 'Unlock Finly',
         disableDeviceFallback: false, fallbackLabel: 'Use passcode',
       });
       if (current !== generation.current) return;
@@ -84,9 +86,9 @@ export function PrivacyGate({ signedIn, children }: { signedIn: boolean; childre
   }
 
   if (!signedIn) return children;
-  if (enabled === undefined) return <ActivityIndicator accessibilityLabel="Checking device lock" />;
+  if (enabled === undefined) return <LoadingState fullScreen label="Checking device lock" />;
   if (enabled && locked) {
-    return <AuthScreen title="Personal Finance is locked">
+    return <AuthScreen title="Finly is locked">
       <Action label="Unlock" emphasis disabled={busy} onPress={() => void authenticate(false)} />
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <Action label="Sign out" disabled={busy} onPress={() => {

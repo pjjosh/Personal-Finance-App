@@ -1,14 +1,15 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { allActivity, validDates, type ActivityFilters } from '../../repositories/activity';
 import { getBudgetMonth } from '../../repositories/budgets';
 import { getConnectedAccounts } from '../../repositories/connected-accounts';
 import { useFinance } from '../connect/FinanceProvider';
 import { useConnectedData } from '../connect/use-connected-data';
 import { ActivityResults } from './ActivityResults';
-import { Action, Card, ChoiceList, LinkText, palette, Screen, styles } from './ui';
+import { Action, Card, ChoiceList, LinkText, Screen, Input } from '../../components/ui';
 
 const statusOptions = [
   { value: '', label: 'Any status' },
@@ -29,6 +30,7 @@ export function TransactionsScreen() {
 }
 
 function TransactionFeed({ initialAccount }: { initialAccount: string }) {
+  const { styles } = useTheme();
   const accounts = useConnectedData(['accounts'], getConnectedAccounts);
   // The month report includes the owner's full category list and reporting currency.
   const budget = useConnectedData(['budget', null], getBudgetMonth);
@@ -74,13 +76,13 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
   const missingOptions = (account && !selectedAccount) || (category && !selectedCategory) || (budgetOnly && !budgetCurrency);
   const valid = validDates(filters);
   return (
-    <Screen title="Transactions">
+    <Screen title="Activity">
       <ChoiceList label="Show" selected={review ? 'review' : 'all'}
         options={[{ value: 'all', label: 'All activity' }, { value: 'review', label: 'Needs review' }]}
         onSelect={value => update({ review: value === 'review' })} />
       <Card>
-        <TextInput accessibilityLabel="Search merchants" value={search} onChangeText={setSearch}
-          placeholder="Search merchants" placeholderTextColor={palette.muted} style={styles.input}
+        <Input accessibilityLabel="Search merchants" value={search} onChangeText={setSearch}
+          placeholder="Search merchants"
           autoCorrect={false} returnKeyType="search" maxLength={160} />
         <Action label={open ? 'Hide filters' : 'Show filters'} onPress={() => setOpen(!open)} />
         {!!summary && <Text style={styles.muted}>{summary}</Text>}
@@ -98,10 +100,10 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
             options={[{ value: 'all', label: 'All transactions' }, { value: 'budget', label: 'Budget spending' }]}
             onSelect={value => setBudgetOnly(value === 'budget')} />
           <Text style={styles.inputLabel}>Date range</Text>
-          <TextInput accessibilityLabel="From date" autoCapitalize="none" maxLength={10} onChangeText={value => update({ from: value })}
-            placeholder="From · YYYY-MM-DD" placeholderTextColor={palette.muted} style={styles.input} value={from} />
-          <TextInput accessibilityLabel="Through date" autoCapitalize="none" maxLength={10} onChangeText={value => update({ to: value })}
-            placeholder="Through · YYYY-MM-DD" placeholderTextColor={palette.muted} style={styles.input} value={to} />
+          <Input accessibilityLabel="From date" autoCapitalize="none" maxLength={10} onChangeText={value => update({ from: value })}
+            placeholder="From · YYYY-MM-DD" value={from} />
+          <Input accessibilityLabel="Through date" autoCapitalize="none" maxLength={10} onChangeText={value => update({ to: value })}
+            placeholder="Through · YYYY-MM-DD" value={to} />
         </>}
         {(open || !!missingOptions) && (accounts.failed || budget.failed) && <>
           <Text style={styles.muted}>Some filters are unavailable. Check your connection.</Text>

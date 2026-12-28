@@ -1,7 +1,7 @@
-import { Link, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Text } from 'react-native';
 
+import { ErrorState, LinkText, LoadingState } from '../../src/components/ui';
 import { AuthScreen } from '../../src/features/auth/AuthScreen';
 import { supabase } from '../../src/lib/supabase';
 
@@ -36,17 +36,17 @@ export default function AuthCallbackScreen() {
   if (!supabase || !validCode || failedCode === code) {
     return (
       <AuthScreen title="Sign-in link unavailable">
-        <Text accessibilityRole="alert">
+        <ErrorState>
           Request a new link and open it on the device where you requested it.
-        </Text>
-        <Link href="/sign-in" replace>Back to sign in</Link>
+        </ErrorState>
+        <LinkText href="/sign-in" replace>Back to sign in</LinkText>
       </AuthScreen>
     );
   }
 
   return (
     <AuthScreen title="Signing in">
-      <ActivityIndicator accessibilityLabel="Signing in" />
+      <LoadingState label="Signing in" />
     </AuthScreen>
   );
 }

@@ -1,13 +1,15 @@
 import { router } from 'expo-router';
 import { Text } from 'react-native';
 
-import { Action, Card, Screen, styles } from '../finance/ui';
+import { useTheme } from '../../theme/ThemeProvider';
+import { Action, Card, Screen } from '../../components/ui';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { useConnectedData } from './use-connected-data';
 
 const readMode = async (mode: ConnectionMode) => mode;
 
 export function ConnectScreen() {
+  const { styles } = useTheme();
   const { state, failed, reload } = useConnectedData(['link'], readMode);
   return (
     <Screen title="Connect an institution" detail>

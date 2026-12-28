@@ -1,12 +1,14 @@
 import { Text } from 'react-native';
 
+import { useTheme } from '../../theme/ThemeProvider';
 import { formatBalance } from '../../repositories/connected-accounts';
 import { getUpcoming } from '../../repositories/recurring';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, LinkText, Row, Section, styles } from '../finance/ui';
+import { CacheNotice, Action, Card, LinkText, Row, Section } from '../../components/ui';
 import { flowNames, type Forecast, frequencyLabels } from './model';
 
 export function ForecastRows({ items }: { items: Forecast[] }) {
+  const { styles } = useTheme();
   if (!items.length) return <Text style={styles.muted}>No confirmed activity expected in the next 30 days.</Text>;
   return items.map((item) => (
     <Row key={item.id + item.due} title={item.name}
@@ -17,6 +19,7 @@ export function ForecastRows({ items }: { items: Forecast[] }) {
 }
 
 export function Upcoming() {
+  const { styles } = useTheme();
   const { data, failed, reload, state, cached, online, fetchedAt } = useConnectedData(['upcoming'], getUpcoming);
   return (
     <Section title="Upcoming" action={<LinkText href="/recurring">View recurring</LinkText>}>
