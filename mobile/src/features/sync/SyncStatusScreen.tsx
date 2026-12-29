@@ -7,8 +7,9 @@ import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { getDiagnostics } from '../../repositories/sync';
 import { useFinance } from '../connect/FinanceProvider';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, CacheNotice, Card, LinkText, Row, Screen, Section } from '../../components/ui';
-import { labels, names } from './model';
+import { ListRow } from '../../components/ListRow';
+import { LoadingState, Action, CacheNotice, Card, LinkText, Row, Screen, Section } from '../../components/ui';
+import { labels, names, syncSummary } from './model';
 
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : 'None recorded';
 
@@ -50,29 +51,31 @@ function OfflineCopies({ mode, checked }: { mode: ConnectionMode; checked: numbe
 export function SyncStatusScreen() {
   const { styles } = useTheme();
   const { data, failed, reload, cached, online, fetchedAt, state } = useConnectedData(['diagnostics'], getDiagnostics);
+  const summary = syncSummary(data, { online, cached, failed, busy: state?.busy, attention: state?.needsAttention });
   return <Screen title="Sync status" detail subtitle={state?.mode === 'sandbox' ? 'Sandbox' : 'Connected institutions'}>
     <Card>
+      <ListRow icon={summary.healthy ? 'check' : 'sync'} title={summary.title} subtitle={summary.detail} />
       <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
       {!cached && fetchedAt != null && <Text style={styles.muted}>Device checked {new Date(fetchedAt).toLocaleString()}</Text>}
       <Text style={styles.body}>Supabase checks for updates even when your phone is offline. Refreshing this page only checks status.</Text>
       {online && failed && <Text accessibilityRole="alert" style={styles.error}>Could not refresh sync status.</Text>}
-      {!data && !failed && <Text style={styles.muted}>Checking sync status…</Text>}
+      {!data && !failed && <LoadingState label="Checking sync status…" />}
       {data?.length === 0 && <Text style={styles.muted}>No visible connected accounts.</Text>}
       <Action label="Refresh status" disabled={!online} onPress={reload} />
     </Card>
     {data?.map(row => <Section key={row.institution_id + row.stream} title={row.institution + ' · ' + names[row.stream]}>
       <Card>
-        <Row title={labels[row.health]} subtitle={'Worker · ' + row.state} />
+        <ListRow icon="bank" title={labels[row.health]} subtitle={'Worker · ' + row.state} divider />
         {row.attention && <>
           <Text style={styles.body}>{row.attention === 'login_required'
             ? 'Updates are paused until you sign in again.' : 'Access expires soon. Updates can still arrive.'}</Text>
           <LinkText href="/connect">View renewal instructions</LinkText>
         </>}
-        <Row title="Last successful sync" subtitle={date(row.last_success)} />
-        <Row title="Last webhook" subtitle={date(row.last_webhook)} />
-        <Row title="Last attempt" subtitle={date(row.last_attempt)} />
+        <ListRow icon="sync" title="Last successful sync" subtitle={date(row.last_success)} />
+        <ListRow icon="activity" title="Last webhook" subtitle={date(row.last_webhook)} />
+        <ListRow icon="calendar" title="Last attempt" subtitle={date(row.last_attempt)} />
         {row.last_finished && <Row title="Finished" subtitle={date(row.last_finished)} />}
-        {row.error_code && <Text style={styles.muted}>Last issue · {row.error_code.replaceAll('_', ' ')}</Text>}
+        {row.error_code && <Text style={styles.error}>Last issue · {row.error_code.replaceAll('_', ' ')}</Text>}
         {row.next_attempt && <Row title="Next eligible attempt" subtitle={date(row.next_attempt)} />}
         {row.last_finished && <Text style={styles.muted}>{row.pages} pages · {row.added} added · {row.modified} updated · {row.removed} removed</Text>}
       </Card>

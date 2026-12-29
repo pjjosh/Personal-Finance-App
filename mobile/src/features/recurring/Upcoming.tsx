@@ -4,16 +4,17 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { formatBalance } from '../../repositories/connected-accounts';
 import { getUpcoming } from '../../repositories/recurring';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, LinkText, Row, Section } from '../../components/ui';
+import { ListRow } from '../../components/ListRow';
+import { CacheNotice, Action, Card, LinkText, LoadingState, Section } from '../../components/ui';
 import { flowNames, type Forecast, frequencyLabels } from './model';
 
 export function ForecastRows({ items }: { items: Forecast[] }) {
   const { styles } = useTheme();
   if (!items.length) return <Text style={styles.muted}>No confirmed activity expected in the next 30 days.</Text>;
-  return items.map((item) => (
-    <Row key={item.id + item.due} title={item.name}
+  return items.map((item, index) => (
+    <ListRow icon="calendar" divider={index < items.length - 1} key={item.id + item.due} title={item.name}
       subtitle={[item.due, flowNames[item.flow], frequencyLabels[item.frequency], item.account].join(' · ')}
-      badge={item.pending ? 'Pending' : undefined} value={formatBalance(item.amount, item.currency)}
+      status={item.pending ? 'Pending' : undefined} value={formatBalance(item.amount, item.currency)}
       href={{ pathname: '/recurring-stream/[id]', params: { id: item.id } }} />
   ));
 }
@@ -30,7 +31,7 @@ export function Upcoming() {
           <Text accessibilityRole="alert" style={styles.error}>Could not refresh upcoming activity.</Text>
           <Action label="Retry forecast" onPress={reload} />
         </>}
-        {!failed && !data && <Text style={styles.muted}>Loading upcoming activity…</Text>}
+        {!failed && !data && <LoadingState label="Loading upcoming activity…" />}
         {data && <ForecastRows items={data.items} />}
         {!!data?.candidates && <LinkText href="/recurring?status=candidate">
           {'Review recurring suggestions (' + data.candidates + ')'}

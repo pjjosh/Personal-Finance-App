@@ -6,7 +6,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { getRules, type Rule, ruleKinds, saveLedger } from '../../repositories/ledger';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, ChoiceList, Screen, Input, Toggle } from '../../components/ui';
+import { CacheNotice, Action, Card, ChoiceList, LoadingState, Screen, Input, Toggle } from '../../components/ui';
 
 type Rules = Awaited<ReturnType<typeof getRules>>;
 const kinds = Object.entries(ruleKinds).map(([value, label]) => ({ value, label }));
@@ -25,7 +25,7 @@ export function CategoryRulesScreen() {
       <Text style={styles.error} accessibilityRole="alert">Unable to refresh rules.</Text>
       <Action label="Retry" onPress={reload} />
     </Card>}
-    {!data && !failed && <Text style={styles.muted}>Loading rules…</Text>}
+    {!data && !failed && <LoadingState label="Loading rules…" />}
     {data && state && (!readOnly && editing !== undefined ?
       <RuleEditor data={data} rule={editing} mode={state.mode} close={(changed) => {
         if (changed) invalidate?.('ledger');
@@ -77,24 +77,24 @@ function RuleEditor({ data, rule, mode, close }: {
     }
   }
   return <Card>
-    <ChoiceList label="Match" options={kinds} selected={kind} onSelect={(value) => {
+    <ChoiceList disabled={busy} label="Match" options={kinds} selected={kind} onSelect={(value) => {
       setKind(value);
       if (source) setTerm((value === 'description_contains' ? source.description : source.original_merchant) ?? '');
     }} />
-    {kind === 'account' ? <ChoiceList label="Account" options={data.accounts} selected={account} onSelect={setAccount} /> :
-      <Input accessibilityLabel="Match text" placeholder="Match text"
+    {kind === 'account' ? <ChoiceList disabled={busy} label="Account" options={data.accounts} selected={account} onSelect={setAccount} /> :
+      <Input editable={!busy} accessibilityLabel="Match text" placeholder="Match text"
         value={term} maxLength={160} onChangeText={setTerm} />}
-    <ChoiceList label="Assign category" options={data.options} selected={category} onSelect={setCategory} />
+    <ChoiceList disabled={busy} label="Assign category" options={data.options} selected={category} onSelect={setCategory} />
     <Text style={styles.inputLabel}>Priority (0–9999)</Text>
-    <Input accessibilityLabel="Priority" keyboardType="number-pad" maxLength={4} value={priority}
+    <Input editable={!busy} accessibilityLabel="Priority" keyboardType="number-pad" maxLength={4} value={priority}
       onChangeText={setPriority} />
     <View style={styles.row}>
       <Text style={[styles.rowLabel, styles.inputLabel]}>Enabled</Text>
-      <Toggle accessibilityLabel="Enabled" value={active} onValueChange={setActive} />
+      <Toggle disabled={busy} accessibilityLabel="Enabled" value={active} onValueChange={setActive} />
     </View>
     {failed && <Text style={styles.error} accessibilityRole="alert">Could not save. Retry or cancel to refresh.</Text>}
     <Action label="Save rule" emphasis disabled={busy || !valid} onPress={() => save(false)} />
-    {rule && <Action label={confirm ? 'Confirm deletion' : 'Delete rule'} disabled={busy}
+    {rule && <Action destructive label={confirm ? 'Confirm deletion' : 'Delete rule'} disabled={busy}
       onPress={() => confirm ? save(true) : setConfirm(true)} />}
     <Action label="Cancel" disabled={busy} onPress={() => close(false)} />
   </Card>;

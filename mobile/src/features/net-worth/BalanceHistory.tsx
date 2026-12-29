@@ -44,8 +44,7 @@ export function BalanceHistory({ accountId, compact = false }: { accountId?: str
       <Text style={compact ? styles.muted : styles.heroLabel}>{state?.mode === 'sandbox' ? 'Sandbox net worth' : 'Net worth'}</Text>
       {!report.accounts ? <Text style={note}>No visible connected accounts.</Text> : <>
         {report.total === null || !report.currency ? <Text style={note}>Balance unavailable</Text>
-          : compact ? <Text style={[styles.heroValue, { color: colors.text }]}>{formatBalance(report.total, report.currency)}</Text>
-          : <Amount variant="heroValue">{formatBalance(report.total, report.currency)}</Amount>}
+          : <Amount variant="heroValue" color={compact ? colors.text : undefined}>{formatBalance(report.total, report.currency)}</Amount>}
         {report.included < report.accounts ? <Text style={note}>
           Partial total · {report.included} of {report.accounts} accounts have a known {report.currency} balance.
         </Text> : compact && <Text style={note}>{report.accounts} connected {report.accounts === 1 ? 'account' : 'accounts'}</Text>}

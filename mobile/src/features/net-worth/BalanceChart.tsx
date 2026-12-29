@@ -18,7 +18,7 @@ export function BalanceChart({ report, range }: { report: BalanceReport; range?:
   const axis = range ? { color: colors.onHeroMuted, fontSize: typography.caption } : styles.muted;
   if (!points.length) return <Text style={note}>No balance history in this period.</Text>;
   if (points.length === 1) return <Text style={note}>
-    First snapshot on {dateLabel(points[0].date)}{range && ' · ' + formatBalance(points[0].amount, currency)}. The chart will appear after a second day.
+    First snapshot on {dateLabel(points[0].date)} · {formatBalance(points[0].amount, currency)}. The chart will appear after a second day.
   </Text>;
 
   const plot = chartPoints(points);
@@ -54,7 +54,7 @@ export function BalanceChart({ report, range }: { report: BalanceReport; range?:
         select(plot[Math.max(0, Math.min(last, index + step))].date);
       }}
       onLayout={e => setWidth(e.nativeEvent.layout.width)}
-      onTouchMove={range ? event => selectNearest(event.nativeEvent.locationX) : undefined}
+      onTouchMove={event => selectNearest(event.nativeEvent.locationX)}
       onPress={event => selectNearest(event.nativeEvent.locationX)}>
       <Svg width="100%" height={range ? 86 : 120} viewBox="0 0 320 120" preserveAspectRatio="none" pointerEvents="none">
         <Defs>

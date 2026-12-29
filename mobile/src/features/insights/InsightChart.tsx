@@ -29,6 +29,9 @@ export function InsightChart({ report, metric }: { report: Insights; metric: Met
   const display = (i: number) => values[i] !== null ? format(values[i])
     : months[i].totals ? 'Rate unavailable' : 'No posted activity';
   const { zero, points } = bars(values);
+  function inspect(locationX: number) {
+    if (chartWidth) select(Math.max(0, Math.min(last, Math.floor(locationX * months.length / chartWidth))));
+  }
   const width = 320 / months.length;
   if (latest < 0) return <Text style={styles.muted}>Savings rates require positive posted income.</Text>;
 
@@ -47,10 +50,8 @@ export function InsightChart({ report, metric }: { report: Insights; metric: Met
         const step = nativeEvent.actionName === 'increment' ? 1 : -1;
         select(Math.max(0, Math.min(last, index + step)));
       }}
-      onPress={event => {
-        const { locationX } = event.nativeEvent;
-        if (chartWidth) select(Math.max(0, Math.min(last, Math.floor(locationX * months.length / chartWidth))));
-      }}
+      onPress={event => inspect(event.nativeEvent.locationX)}
+      onTouchMove={event => inspect(event.nativeEvent.locationX)}
       onLayout={event => setChartWidth(event.nativeEvent.layout.width)}>
       <Svg width="100%" height={126} viewBox="0 0 320 120" preserveAspectRatio="none" pointerEvents="none">
         <Rect x={index * width + 1} y={0} width={width - 2} height={120} rx={6} fill={colors.primarySoft} />

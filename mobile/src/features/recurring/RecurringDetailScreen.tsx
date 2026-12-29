@@ -7,7 +7,7 @@ import { type ConnectionMode, formatBalance } from '../../repositories/connected
 import { getStream } from '../../repositories/recurring';
 import { useConnectedData } from '../connect/use-connected-data';
 import { EntryRow } from '../finance/EntryRow';
-import { CacheNotice, Action, Card, ChoiceList, AmountCard, Screen, Section, Input } from '../../components/ui';
+import { CacheNotice, Action, Card, ChoiceList, LoadingState, AmountCard, Screen, Section, Input } from '../../components/ui';
 import { estimate, flowNames, frequencies, type Frequency, frequencyLabels, type Stream, statusNames } from './model';
 import { useRecurringChange } from './RecurringEditor';
 
@@ -23,10 +23,11 @@ export function RecurringDetailScreen() {
   const stream = data?.stream;
   if (!state || !stream || stream.id !== id || data.page !== page) {
     return <Screen title="Recurring activity" detail>
-      <Text style={styles.muted}>{failed && !online ? 'No saved schedule. Reconnect to load it.' : failed ? 'Could not load recurring activity.' :
-        stream === null ? 'This stream is unavailable.' : 'Loading schedule…'}</Text>
+      {failed ? <Text accessibilityRole="alert" style={styles.error}>{online ? 'Could not load recurring activity.' :
+        'No saved schedule. Reconnect to load it.'}</Text> : stream === null ?
+        <Text style={styles.muted}>This stream is unavailable.</Text> : <LoadingState label="Loading schedule…" />}
       {page > 0 && <Action label="Newer matches" onPress={() => setPage(page - 1)} />}
-      <Action label="Refresh" onPress={reload} />
+      {online && <Action label="Refresh" onPress={reload} />}
     </Screen>;
   }
   return (
@@ -37,6 +38,7 @@ export function RecurringDetailScreen() {
       <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
       {online && failed && <Text style={styles.error} accessibilityRole="alert">Could not refresh. Check your connection.</Text>}
       {online && failed && <Action label="Retry schedule" onPress={reload} />}
+      {!data.entries.length && <Text style={styles.muted}>No matching transactions on this page.</Text>}
       {readOnly ? <Section title="Transaction history">
         {data.entries.map(entry => <EntryRow key={entry.id} entry={entry} />)}
       </Section> : <Editor key={fetchedAt} stream={stream} mode={state.mode} reload={reload} entries={data.entries} />}
@@ -72,9 +74,9 @@ function Editor({ stream, mode, reload, entries }: {
     <Section title="Schedule">
       <Card>
         <Text style={styles.inputLabel}>Display name</Text>
-        <Input accessibilityLabel="Stream name" value={name} placeholder={stream.detected_name} maxLength={160}
+        <Input editable={!busy} accessibilityLabel="Stream name" value={name} placeholder={stream.detected_name} maxLength={160}
           onChangeText={setName} />
-        <ChoiceList label="Frequency" options={options} selected={frequency ?? 'auto'}
+        <ChoiceList disabled={busy} label="Frequency" options={options} selected={frequency ?? 'auto'}
           onSelect={(value) => setFrequency(value === 'auto' ? null : value as Frequency)} />
         <Action label="Save schedule" emphasis disabled={!dirty || busy}
           onPress={() => save({ action: 'edit', data: { name: name.trim(), frequency } })} />

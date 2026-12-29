@@ -4,9 +4,10 @@ import { Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { getInsights, type Insights, type Range, ranges } from '../../repositories/insights';
-import { labelMonth } from '../budgeting/model';
+import { ListRow, categoryIcon } from '../../components/ListRow';
+import { labelMonth, rateLabel } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { Action, CacheNotice, Card, ChoiceList, Row, Screen, Section } from '../../components/ui';
+import { Action, Amount, CacheNotice, Card, ChoiceList, LoadingState, Row, Screen, Section } from '../../components/ui';
 import { dateLabel } from '../net-worth/model';
 import { InsightChart } from './InsightChart';
 import { changeLabel } from './model';
@@ -25,6 +26,7 @@ export function InsightsScreen() {
   const read = useCallback((mode: ConnectionMode, signal: AbortSignal) => getInsights(mode, signal, range), [range]);
   const { data, state, online, failed, cached, fetchedAt, reload } = useConnectedData(['insights', range], read);
   const hasHistory = data?.months.some(m => m.totals);
+  const current = data?.months.at(-1);
   return <Screen title="Insights" detail subtitle={data &&
     [state?.mode === 'sandbox' ? 'Sandbox' : 'Connected', data.currency, dateLabel(data.today)].join(' · ')}>
     <ChoiceList label="Period" selected={String(range)} options={periods} onSelect={v => setRange(Number(v) as Range)} />
@@ -33,11 +35,18 @@ export function InsightsScreen() {
       <Text accessibilityRole="alert" style={styles.error}>Could not refresh insights. Saved amounts may be out of date.</Text>
       <Action label="Retry" onPress={reload} />
     </Card>}
-    {!data && !failed && <Text style={styles.muted}>Loading insights…</Text>}
+    {!data && !failed && <LoadingState label="Loading insights…" />}
     {data && !hasHistory && <Card>
       <Text style={styles.body}>No posted income or spending in this period.</Text>
     </Card>}
     {data && hasHistory && <>
+      {current && (current.totals ? <Card hero>
+        <Text style={styles.heroLabel}>Net cash flow · {labelMonth(current.month)}</Text>
+        <Amount variant="heroValue">{formatBalance(current.totals.saved, data.currency)}</Amount>
+        <Text style={styles.heroNote}>{current.totals.rate === null ? 'Savings rate needs positive posted income.'
+          : rateLabel(current.totals.rate) + ' savings rate'}</Text>
+        <Text style={styles.heroNote}>Posted income less spending so far. Transfers are excluded.</Text>
+      </Card> : <Text style={styles.muted}>No posted activity in {labelMonth(current.month)}.</Text>)}
       <Text style={styles.muted}>Tap a month to inspect it. Gold marks the month in progress. Dots mark zero and gaps indicate missing values.</Text>
       <Section title="Posted spending">
         <Card><InsightChart key={data.today + range} report={data} metric="posted" /></Card>
@@ -69,8 +78,8 @@ function CategoryChanges({ report }: { report: Insights }) {
     {!categories ? <Text style={styles.muted}>Both months need posted activity for a comparison.</Text>
       : !categories.length ? <Text style={styles.muted}>No change in posted category spending.</Text>
       : (expanded ? categories : categories.slice(0, 3)).map(item => <Card key={item.id}>
-        <Text style={styles.rowTitle}>{item.name}</Text>
-        <Text style={styles.body}>{changeLabel(item.latest, item.previous, currency)}</Text>
+        <ListRow icon={categoryIcon(item.name)} title={item.name} divider
+          subtitle={changeLabel(item.latest, item.previous, currency)} />
         {[previous, latest].map(month => <Row key={month} title={labelMonth(month)}
           value={formatBalance(month === latest ? item.latest : item.previous, currency)}
           href={{ pathname: '/budget-category/[id]', params: { id: item.id, month } }} />)}
@@ -89,7 +98,7 @@ function RecurringChanges({ report }: { report: Insights }) {
       A change can reflect a variable bill.</Text>
     {!recurring.length ? <Text style={styles.muted}>No changes found in comparable payments.</Text>
       : recurring.map(item => <Card key={item.id}>
-        <Row title={item.name} subtitle={item.account} value={changeLabel(item.latest, item.previous, currency)}
+        <ListRow icon="calendar" title={item.name} subtitle={item.account} value={changeLabel(item.latest, item.previous, currency)}
           href={{ pathname: '/recurring-stream/[id]', params: { id: item.id } }} />
         <View style={{ gap: 4 }}>
           <Text style={styles.muted}>{dateLabel(item.previousDate)} · {formatBalance(item.previous, currency)}</Text>
