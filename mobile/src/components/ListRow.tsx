@@ -51,7 +51,7 @@ export function ListRow({ icon, title, subtitle, value, status, positive, divide
             {status && <Text style={[local.caption, { color: colors.warning, fontWeight: '600' }]}>{status}</Text>}
           </View>}
         </View>
-        {(href || expanded !== undefined) && <Icon name="chevron" size={16} color={colors.textMuted} />}
+        {(href || expanded !== undefined || (onPress && !value)) && <Icon name="chevron" size={16} color={colors.textMuted} />}
       </View>
       {children}
     </View>

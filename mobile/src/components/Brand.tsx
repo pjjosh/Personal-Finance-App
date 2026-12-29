@@ -6,17 +6,18 @@ import { radius } from '../theme/styles';
 
 export function BrandMark({ size = 36 }: { size?: number }) {
   return <Image source={require('../../assets/finly-icon.png')} accessible={false}
-    style={{ width: size, height: size, borderRadius: size > 40 ? radius.control : radius.small }} />;
+    style={{ width: size, height: size, borderRadius: size > 70 ? size / 4 : size > 40 ? radius.control : radius.small }} />;
 }
 
 // Outlined lettering from the approved wordmark. No custom font is needed.
-export function Wordmark() {
+export function Wordmark({ lettersOnly = false }: { lettersOnly?: boolean } = {}) {
   const { colors } = useTheme();
-  return <Svg width={212} height={72} viewBox="0 0 265 90" accessible accessibilityRole="image" accessibilityLabel="Finly">
-    <G transform="translate(-20 -22) scale(0.125)" fill="none" stroke={colors.primary} strokeLinecap="round" strokeLinejoin="round">
+  return <Svg width={lettersOnly ? 97 : 212} height={lettersOnly ? 42 : 72}
+    viewBox={lettersOnly ? '91 12 164 71' : '0 0 265 90'} accessible accessibilityRole="image" accessibilityLabel="Finly">
+    {!lettersOnly && <G transform="translate(-20 -22) scale(0.125)" fill="none" stroke={colors.primary} strokeLinecap="round" strokeLinejoin="round">
       <Path d="M402 725 V420 Q402 299 523 299 H683" strokeWidth={98} />
       <Path d="M512 508 H629" strokeWidth={88} />
-    </G>
+    </G>}
     <G fill={colors.text} transform="translate(92 66) scale(0.03125 -0.03125)">
       <Path transform="translate(0 0)" d="M135 0V1490H1115V1237H440V821H1049V572H440V0Z" />
       <Path transform="translate(1167 0)" d="M128 0V1118H428V0ZM278 1264Q210 1264 162.0 1309.0Q114 1354 114 1418Q114 1482 162.0 1527.0Q210 1572 278 1572Q346 1572 394.5 1527.5Q443 1483 443 1418Q443 1354 394.5 1309.0Q346 1264 278 1264Z" />
@@ -28,6 +29,8 @@ export function Wordmark() {
 }
 
 const paths = {
+  mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
+  note: 'M5 3h14v13l-5 5H5zM14 21v-5h5M9 8h6m-6 4h4',
   utilities: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.1',
   search: 'M15.5 15.5 21 21M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
   filters: 'M3 6h18M3 12h18M3 18h18M8 3v6m8 0v6m-5 0v6',

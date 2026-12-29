@@ -20,14 +20,6 @@ function AppNavigation() {
     colors: { ...base.colors, background: colors.background, card: colors.navigation, text: colors.text,
       primary: colors.primary, border: colors.border, notification: colors.negative },
   };
-  const detailOptions = {
-    headerShown: true,
-    headerBackButtonDisplayMode: 'minimal',
-    headerStyle: { backgroundColor: colors.navigation },
-    headerTintColor: colors.primary,
-    headerShadowVisible: false,
-    title: '',
-  } as const;
 
   return <NavigationThemeProvider value={navigation}>
     <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
@@ -37,18 +29,18 @@ function AppNavigation() {
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Protected guard={Boolean(session)}>
               <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="insights" options={detailOptions} />
-              <Stack.Screen name="sync-status" options={detailOptions} />
-              <Stack.Screen name="export" options={detailOptions} />
-              <Stack.Screen name="delete-data" options={detailOptions} />
-              <Stack.Screen name="connected-activity" options={detailOptions} />
-              <Stack.Screen name="connected-account/[id]" options={detailOptions} />
-              <Stack.Screen name="connected-transaction/[id]" options={detailOptions} />
-              <Stack.Screen name="budget-category/[id]" options={detailOptions} />
-              <Stack.Screen name="recurring" options={detailOptions} />
-              <Stack.Screen name="recurring-stream/[id]" options={detailOptions} />
-              <Stack.Screen name="category-rules" options={detailOptions} />
-              <Stack.Screen name="connect/index" options={detailOptions} />
+              <Stack.Screen name="insights" />
+              <Stack.Screen name="sync-status" />
+              <Stack.Screen name="export" />
+              <Stack.Screen name="delete-data" />
+              <Stack.Screen name="connected-activity" />
+              <Stack.Screen name="connected-account/[id]" />
+              <Stack.Screen name="connected-transaction/[id]" />
+              <Stack.Screen name="budget-category/[id]" />
+              <Stack.Screen name="recurring" />
+              <Stack.Screen name="recurring-stream/[id]" />
+              <Stack.Screen name="category-rules" />
+              <Stack.Screen name="connect/index" />
             </Stack.Protected>
             <Stack.Protected guard={!session}>
               <Stack.Screen name="(auth)" />

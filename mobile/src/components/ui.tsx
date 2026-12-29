@@ -1,4 +1,4 @@
-import { Link, type Href } from 'expo-router';
+import { Link, router, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator, Pressable, ScrollView, Switch, type SwitchProps, Text, TextInput, type TextInputProps,
@@ -7,6 +7,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useFinance } from '../features/connect/FinanceProvider';
+import { spacing, typography } from '../theme/styles';
 import { useTheme } from '../theme/ThemeProvider';
 import { BrandMark, Icon } from './Brand';
 
@@ -18,10 +19,19 @@ export function AppText({ variant = 'body', style, ...props }: TextProps & { var
 }
 
 // Accept exact, already formatted values including unknown balances and rates.
-export function Amount({ children, variant = 'rowValue', stacked }: {
-  children: string; variant?: 'heroValue' | 'rowValue' | 'metricValue' | 'chartAmount'; stacked?: boolean;
+export function Amount({ children, variant = 'rowValue', stacked, color }: {
+  children: string; color?: string; variant?: 'heroValue' | 'rowValue' | 'metricValue' | 'chartAmount'; stacked?: boolean;
 }) {
   const { styles } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  if (variant === 'heroValue') {
+    // Keep a sign and its digits together. Grow with Dynamic Type until the
+    // card fills, then allow very long amounts to wrap at a readable size.
+    const available = Math.min(width, 640) - spacing.page * 4 - 2;
+    const fit = available / (Math.max(children.length, 1) * 0.62 * fontScale);
+    const size = Math.max(typography.sectionTitle, Math.min(typography.heroAmount, fit));
+    return <Text style={[styles.heroValue, { fontSize: size }, color ? { color } : null]}>{children}</Text>;
+  }
   return <Text style={[styles[variant], stacked && styles.stackedValue]}>{children}</Text>;
 }
 
@@ -29,15 +39,18 @@ export function Screen({ title, subtitle, children, detail = false, branded = fa
   title: string; subtitle?: string; children: ReactNode; detail?: boolean; branded?: boolean; core?: boolean; action?: ReactNode;
 }) {
   const { online } = useFinance();
+  const { fontScale } = useWindowDimensions();
   const { styles } = useTheme();
   return (
-    <SafeAreaView edges={detail ? ['bottom', 'left', 'right'] : ['top', 'left', 'right']} style={styles.screen}>
-      <ScrollView contentContainerStyle={[styles.content, core && styles.coreContent]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+    <SafeAreaView edges={detail ? ['top', 'bottom', 'left', 'right'] : ['top', 'left', 'right']} style={styles.screen}>
+      <ScrollView contentContainerStyle={[styles.content, detail && styles.detailContent, core && styles.coreContent]} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <View style={styles.heading}>
-          {branded || action ? <View style={styles.sectionHeading}>
+          {detail || branded || action ? <View style={styles.sectionHeading}>
             <View style={styles.brandedHeading}>
+              {detail && <BackButton onPress={() => router.canGoBack() ? router.back() : router.replace('/')} />}
               {branded && <BrandMark />}
-              <AppText accessibilityRole="header" variant="title">{title}</AppText>
+              <AppText accessibilityRole="header" variant="title"
+                style={detail && fontScale > 1.7 ? { fontSize: typography.sectionTitle } : undefined}>{title}</AppText>
             </View>
             {action}
           </View> : <AppText accessibilityRole="header" variant="title">{title}</AppText>}
@@ -50,6 +63,14 @@ export function Screen({ title, subtitle, children, detail = false, branded = fa
   );
 }
 
+export function BackButton({ onPress, label = 'Back' }: { onPress: () => void; label?: string }) {
+  const { styles } = useTheme();
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+    <Icon name="previous" size={26} />
+  </Pressable>;
+}
+
 export function StatusBadge({ children }: { children: string }) {
   const { styles } = useTheme();
   return <Text style={styles.badge}>{children}</Text>;
@@ -60,7 +81,10 @@ export function LoadingState({ label, fullScreen = false }: { label: string; ful
   if (fullScreen) return <View style={styles.centered}>
     <ActivityIndicator color={colors.primary} accessibilityLabel={label} />
   </View>;
-  return <AppText variant="muted" accessibilityLiveRegion="polite">{label}</AppText>;
+  return <View style={styles.brandedHeading}>
+    <ActivityIndicator accessible={false} color={colors.primary} />
+    <AppText variant="muted" style={{ flexShrink: 1 }} accessibilityLiveRegion="polite">{label}</AppText>
+  </View>;
 }
 
 export function EmptyState({ children }: { children: string }) {
@@ -133,9 +157,8 @@ export function Row({ title, subtitle, value, badge, href }: {
   if (href) {
     return <Link href={href} asChild>
       <Pressable accessibilityRole="link"
-        accessibilityLabel={[title, subtitle, badge, value].filter(Boolean).join(', ')}
-        style={({ pressed }) => [styles.row, stacked && styles.stackedRow, pressed && styles.pressed]}>
-        {contents}
+        accessibilityLabel={[title, subtitle, badge, value].filter(Boolean).join(', ')}>
+        {({ pressed }) => <View style={[styles.row, stacked && styles.stackedRow, pressed && styles.pressed]}>{contents}</View>}
       </Pressable>
     </Link>;
   }
@@ -163,13 +186,13 @@ export function Progress({ label, basisPoints, over = false, thin = false }: {
   </View>;
 }
 
-export function Action({ label, onPress, emphasis = false, disabled = false }: {
-  label: string; onPress: () => void; emphasis?: boolean; disabled?: boolean;
+export function Action({ label, onPress, emphasis = false, destructive = false, disabled = false }: {
+  label: string; onPress: () => void; emphasis?: boolean; destructive?: boolean; disabled?: boolean;
 }) {
   const { styles } = useTheme();
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.action, emphasis && styles.actionPrimary, (pressed || disabled) && styles.pressed]}>
-    <Text style={[styles.actionText, emphasis && styles.actionPrimaryText]}>{label}</Text>
+    style={({ pressed }) => [styles.action, emphasis && styles.actionPrimary, destructive && styles.destructive, (pressed || disabled) && styles.pressed]}>
+    <Text style={[styles.actionText, emphasis && styles.actionPrimaryText, destructive && styles.destructiveText]}>{label}</Text>
   </Pressable>;
 }
 
@@ -185,15 +208,15 @@ export function Toggle(props: SwitchProps) {
     thumbColor={props.value ? colors.onPrimary : colors.surface} hitSlop={8} {...props} />;
 }
 
-export function ChoiceList<T extends string>({ label, options, selected, onSelect }: {
-  label: string; options: readonly { value: T; label: string }[]; selected: T; onSelect: (value: T) => void;
+export function ChoiceList<T extends string>({ label, options, selected, onSelect, disabled = false }: {
+  label: string; options: readonly { value: T; label: string }[]; selected: T; disabled?: boolean; onSelect: (value: T) => void;
 }) {
   const { styles } = useTheme();
   return <View style={styles.choiceGroup}>
     <Text style={styles.inputLabel}>{label}</Text>
     <View style={styles.choices}>
       {options.map(option => (
-        <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected: selected === option.value }}
+        <Pressable key={option.value} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, selected: selected === option.value }}
           onPress={() => onSelect(option.value)} style={[styles.choice, selected === option.value && styles.selected]}>
           <Text style={styles.choiceText}>{option.label}</Text>
         </Pressable>
