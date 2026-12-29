@@ -195,14 +195,15 @@ test('investment connections request Sandbox Investments and reject Production b
   }
 });
 
-test('live investment linking waits for the server and requires a matching broker confirmation', async () => {
-  for (const bank of ['fidelity', 'schwab']) {
+test('live linking waits for the server and requires the matching institution and product', async () => {
+  for (const bank of ['fidelity', 'schwab', 'venmo']) {
     let waited = false, opened = false;
     const ok = await link({
       config: { url: 'https://project.supabase.co', key: 'sb_publishable_example' },
       action: 'connect', bank, show: () => {}, pause: () => {},
       ask: label => {
         if (label === 'Owner email') return 'owner@example.test';
+        if (label.startsWith('Remaining Production Items')) return '1';
         if (label.startsWith('Press Enter')) { waited = true; return ''; }
         assert.equal(waited, true);
         const phrase = 'CONNECT ' + bank.toUpperCase();
@@ -219,11 +220,17 @@ test('live investment linking waits for the server and requires a matching broke
         if (url.endsWith('/token?grant_type=pkce')) return Response.json({ access_token: 'mock-jwt' });
         if (url.endsWith('/logout?scope=local')) return new Response(null, { status: 204 });
         const body = JSON.parse(options.body);
+        if (body.action === 'verify') {
+          assert.equal(bank, 'venmo');
+          return Response.json({ institution: 'ins_132083', name: 'Venmo - Personal', product: 'transactions' });
+        }
         if (body.action === 'status') return Response.json(opened
           ? { latest: { id: 'new', state: 'ready' } }
           : { mode: 'production', configured: true, items: [{ name: 'Chase' }], enabled: false,
-            investmentBanks: [bank], investmentLinking: waited, latest: { id: 'old', state: 'ready' } });
-        assert.deepEqual(body, { action: 'connect', product: 'investments', confirm: 'production', bank });
+            venmoAvailable: true, venmoLinking: bank === 'venmo' && waited,
+            investmentBanks: ['fidelity', 'schwab'], investmentLinking: bank !== 'venmo' && waited,
+            latest: { id: 'old', state: 'ready' } });
+        assert.deepEqual(body, { action: 'connect', product: bank === 'venmo' ? 'transactions' : 'investments', confirm: 'production', bank });
         return Response.json({ id: 'new', url: 'mock-url' });
       },
     });
@@ -277,5 +284,29 @@ test('Finly tokens match the design kit and text meets 4.5:1 contrast in both mo
     check('onHero', 'hero');
     check('onHeroMuted', 'hero');
     check('warning', 'warningBackground');
+  }
+});
+
+test('Venmo verification and exhausted or unknown allowance cannot open Hosted Link', async () => {
+  for (const remaining of [null, '0', '', 'unknown']) {
+    const requests = [];
+    const ok = await link({
+      config: { url: 'https://project.supabase.co', key: 'sb_publishable_example' },
+      action: remaining === null ? 'verify' : 'connect', bank: 'venmo', show: () => {},
+      ask: label => label === 'Owner email' ? 'owner@example.test' : remaining,
+      open: () => assert.fail('No browser session allowed'),
+      request: async (url, options) => {
+        if (url.includes('/otp?')) {
+          await fetch(new URL(url).searchParams.get('redirect_to') + '?code=mock-authorization-code');
+          return Response.json({});
+        }
+        if (url.endsWith('/token?grant_type=pkce')) return Response.json({ access_token: 'mock-jwt' });
+        if (url.endsWith('/logout?scope=local')) return new Response(null, { status: 204 });
+        requests.push(JSON.parse(options.body));
+        return Response.json({ institution: 'ins_132083', name: 'Venmo - Personal', product: 'transactions' });
+      },
+    });
+    assert.equal(ok, remaining === null);
+    assert.deepEqual(requests, [{ action: 'verify', bank: 'venmo' }]);
   }
 });

@@ -25,7 +25,7 @@ export type TransactionChange =
       posted_at: string | null;
       pending: boolean;
       pending_transaction_provider_id: string | null;
-      description_raw: string;
+      description_raw: string | null;
       merchant_name_raw: string | null;
       provider_category_primary: string | null;
       provider_category_detailed: string | null;
@@ -48,6 +48,7 @@ function timestamp(value: unknown) {
 function normalize(
   row: JsonObject,
   operation: TransactionChange["operation"],
+  wallet: boolean,
 ): TransactionChange {
   const key = {
     provider_account_id: requiredString(row.account_id),
@@ -66,7 +67,19 @@ function normalize(
   const category = row.personal_finance_category == null
     ? {}
     : object(row.personal_finance_category);
+  // Inspect optional provider fields without persisting participant details or memos.
+  const present = (value: unknown) =>
+    typeof value === "string" && !!value.trim();
+  const meta = wallet && row.payment_meta ? object(row.payment_meta) : {};
   return {
+    ...(wallet && {
+      has_original: present(row.original_description),
+      has_counterparty: Array.isArray(row.counterparties) &&
+        row.counterparties.some((c) => c && present(c.name)),
+      has_payer: present(meta.payer),
+      has_payee: present(meta.payee),
+      has_reason: present(meta.reason),
+    }),
     ...key,
     operation,
     amount_minor: amount,
@@ -76,19 +89,21 @@ function normalize(
     posted_at: row.pending ? null : timestamp(row.datetime),
     pending: row.pending,
     pending_transaction_provider_id: text(row.pending_transaction_id),
-    description_raw: requiredString(row.name),
+    description_raw: wallet ? text(row.name) : requiredString(row.name),
     merchant_name_raw: text(row.merchant_name),
     provider_category_primary: text(category.primary),
     provider_category_detailed: text(category.detailed),
   };
 }
 
-export function normalizePage(page: JsonObject) {
+export function normalizePage(page: JsonObject, wallet = false) {
   const changes: TransactionChange[] = [];
   for (const operation of ["added", "modified", "removed"] as const) {
     const rows = page[operation];
     if (!Array.isArray(rows)) throw new Error("Missing changes");
-    for (const row of rows) changes.push(normalize(object(row), operation));
+    for (const row of rows) {
+      changes.push(normalize(object(row), operation, wallet));
+    }
   }
   if (
     typeof page.has_more !== "boolean" ||
@@ -121,6 +136,7 @@ export async function readChanges(
   plaid: ReturnType<typeof plaidClient>,
   accessToken: string,
   start: string | null,
+  wallet = false,
 ) {
   // Discard the entire in-memory batch on a mutation. Other failures requeue
   // the run in Postgres, which still holds the original committed cursor.
@@ -142,7 +158,7 @@ export async function readChanges(
       }
       let page;
       try {
-        page = normalizePage(raw);
+        page = normalizePage(raw, wallet);
       } catch {
         throw new InvalidData();
       }

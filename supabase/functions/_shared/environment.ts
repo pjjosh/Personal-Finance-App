@@ -2,6 +2,8 @@ import { RequestError, secret } from "./http.ts";
 
 export type Environment = "sandbox" | "production";
 
+export const venmo = "ins_132083";
+
 export const investmentBanks = {
   fidelity: "ins_12",
   schwab: "ins_11",
@@ -19,12 +21,17 @@ export function linkingEnabled(institution: unknown = "ins_56") {
   if (environment() === "sandbox") return true;
   const gate = Deno.env.get("PLAID_PRODUCTION_LINKING_ENABLED");
   if (institution === "ins_56") return gate === "true";
-  // Broker windows are institution-specific and expire even if the operator
+  return authorizationWindow(institution) !== null;
+}
+
+export function authorizationWindow(institution: unknown) {
+  const gate = Deno.env.get("PLAID_PRODUCTION_LINKING_ENABLED");
+  // Production windows are institution-specific and expire even if the operator
   // disconnects. The same gate applies at reservation and before exchange.
-  const match = /^(ins_12|ins_11):(\d{10})$/.exec(gate ?? "");
-  if (!match || match[1] !== institution) return false;
+  const match = /^(ins_12|ins_11|ins_132083):(\d{10})$/.exec(gate ?? "");
+  if (!match || match[1] !== institution) return null;
   const remaining = Number(match[2]) * 1000 - Date.now();
-  return remaining > 0 && remaining <= 15 * 60 * 1000;
+  return remaining > 0 && remaining <= 15 * 60 * 1000 ? Number(match[2]) : null;
 }
 
 export function checkOwner(userId: string) {

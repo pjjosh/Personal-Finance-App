@@ -1,8 +1,10 @@
 import {
+  authorizationWindow,
   checkOwner,
   environment,
   investmentBanks,
   linkingEnabled,
+  venmo,
   webhookUrl,
 } from "./environment.ts";
 import { object, RequestError, requiredString } from "./http.ts";
@@ -41,7 +43,18 @@ export async function recoverLink(ticket: string) {
   const key = await loadItemKey();
   const plaid = plaidClient();
   let institution = job.institution;
-  const expected = job.product === "investments" ? institution : "ins_56";
+  const wallet = mode === "production" && institution === venmo;
+  const expected = job.product === "investments"
+    ? institution
+    : wallet
+    ? venmo
+    : "ins_56";
+  if (
+    mode === "production" && job.product !== "investments" &&
+    job.product !== "transactions"
+  ) {
+    return await finish("review");
+  }
   if (
     mode === "production" && job.product === "investments" &&
     !Object.values(investmentBanks).some((id) => id === expected)
@@ -62,7 +75,10 @@ export async function recoverLink(ticket: string) {
       job.update === true,
     );
     if (session.state === "exchange") {
-      if (job.update !== false || !linkingEnabled(expected)) {
+      if (
+        job.update !== false || !linkingEnabled(expected) ||
+        (wallet && job.window !== authorizationWindow(venmo))
+      ) {
         return await finish("review");
       }
       webhookUrl();
@@ -73,6 +89,13 @@ export async function recoverLink(ticket: string) {
           p_institution: institution,
         }) !== true
       ) return;
+      if (
+        wallet &&
+        (institution !== venmo || !linkingEnabled(venmo) ||
+          job.window !== authorizationWindow(venmo))
+      ) {
+        return await finish("review");
+      }
       // There is deliberately no automatic retry across this single-use boundary.
       const exchange = await plaid.exchangePublicToken(session.publicToken);
       token = exchange.accessToken;
@@ -98,6 +121,13 @@ export async function recoverLink(ticket: string) {
     );
   }
   const bank = await plaid.discoverAccounts(token);
+  if (
+    wallet &&
+    (!bank.accounts.length ||
+      bank.accounts.some((a) => a.type !== "depository"))
+  ) {
+    return await finish("review");
+  }
   if (job.product === "investments") {
     bank.accounts = bank.accounts.filter((a) => a.type === "investment");
     if (!bank.accounts.length) return await finish("review");
@@ -107,7 +137,7 @@ export async function recoverLink(ticket: string) {
     (!job.update && bank.institutionId !== institution)
   ) {
     // Never remove an existing Item during a repair.
-    if (!job.update && mode === "production" && job.product !== "investments") {
+    if (!job.update && mode === "production" && expected === "ins_56") {
       await plaid.removeItem(token);
     }
     return await finish("review");

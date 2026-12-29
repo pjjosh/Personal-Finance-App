@@ -6,7 +6,12 @@ import {
   secret,
 } from "./http.ts";
 
-import { environment, validateAccessToken, webhookUrl } from "./environment.ts";
+import {
+  environment,
+  validateAccessToken,
+  venmo,
+  webhookUrl,
+} from "./environment.ts";
 const supportedCurrencies = new Set(Intl.supportedValuesOf("currency"));
 const maxBigInt = 9_223_372_036_854_775_807n;
 const minBigInt = -9_223_372_036_854_775_808n;
@@ -58,6 +63,23 @@ export function plaidClient() {
   }
 
   return {
+    async verifyVenmo() {
+      if (environment() !== "production") {
+        throw new RequestError(409, "linking_disabled");
+      }
+      const response = await request("/institutions/get_by_id", {
+        institution_id: venmo,
+        country_codes: ["US"],
+      });
+      const bank = object(response.institution);
+      if (
+        bank.institution_id !== venmo || bank.name !== "Venmo - Personal" ||
+        !Array.isArray(bank.products) || !bank.products.includes("transactions")
+      ) {
+        throw new RequestError(409, "institution_unavailable");
+      }
+      return { institution: venmo, name: bank.name, product: "transactions" };
+    },
     async createHostedLink(
       userId: string,
       accessToken?: string,

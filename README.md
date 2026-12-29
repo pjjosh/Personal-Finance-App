@@ -4,9 +4,13 @@
 
 **Home** shows up to five recent transactions, monthly metrics, budget progress and upcoming confirmed schedules. **Home → Insights** shows monthly trends, category comparisons and recurring payment changes. **Home** and **Accounts** show connected net worth. Tap an account to see balance history and open its transactions. Retirement and brokerage accounts show holdings and investment activity separately.
 
-**The hosted project synchronizes Chase in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
+**The hosted project synchronizes Chase, Fidelity, Schwab and Venmo in Production.** New account linking stays disabled. If Chase requests renewed access, follow [Renew Chase access](docs/chase.md#renew-chase-access) on your Mac. The iPhone and Mac can both be offline while Supabase processes updates.
 
-Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider experiments except for [Iteration 14 Venmo](docs/venmo.md), which uses local mocks and one separately approved real Production connection. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
+
+## Iteration 14 Venmo
+
+The [one-time connection and first import](docs/venmo.md) are complete. Keep new linking disabled. Use **Accounts** for the observed wallet balance and **Activity → Needs review** to inspect payments. Wallet activity starts unclassified for budgeting. Confirm a transfer only when both entries describe the same movement. Reimbursement allocation is planned separately. For login repair use `node scripts/link.mjs reauth --hosted` and select Venmo.
 
 ## Iteration 13.4 iPhone update
 

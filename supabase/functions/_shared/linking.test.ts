@@ -55,7 +55,8 @@ Deno.test("Hosted Link recovers a lost webhook, seals the Item and retries disco
       finishes = 0;
     globalThis.fetch = async (input, init) => {
       const path = new URL(String(input)).pathname;
-      const body = JSON.parse(String((init as RequestInit)?.body ?? "{}"));
+      const body = await new Response((init as RequestInit)?.body ?? "{}")
+        .json();
       const headers = new Headers((init as RequestInit)?.headers);
       if (path.startsWith("/rest/")) {
         equal(headers.get("apikey"), "sb_secret_mock");
@@ -175,7 +176,8 @@ Deno.test("Production owner, activation, project and confirmation gates. Update 
     );
     globalThis.fetch = async (input, init) => {
       const path = new URL(String(input)).pathname;
-      const body = JSON.parse(String((init as RequestInit)?.body ?? "{}"));
+      const body = await new Response((init as RequestInit)?.body ?? "{}")
+        .json();
       switch (path.split("/").pop()) {
         case "user":
           return Response.json({ id: user, role: "authenticated" });
@@ -200,6 +202,7 @@ Deno.test("Production owner, activation, project and confirmation gates. Update 
             id,
             user_id: user,
             update: true,
+            product: "transactions",
             lease: id,
             item_id: "existing",
             ciphertext,
@@ -304,7 +307,7 @@ Deno.test("Sandbox investments cannot create an unspecified live connection or c
         return Response.json({ id });
       }
       if (path.endsWith("/create")) {
-        const body = JSON.parse(String((init as RequestInit)?.body));
+        const body = await new Response((init as RequestInit)?.body).json();
         deepStrictEqual(body.products, ["investments"]);
         equal(body.investments.async_update, true);
         return Response.json({
@@ -349,7 +352,7 @@ Deno.test("Live investments require both the switch and a supported institution"
       if (path.endsWith("/user")) {
         return Response.json({ id: user, role: "authenticated" });
       }
-      const body = JSON.parse(String((init as RequestInit).body));
+      const body = await new Response((init as RequestInit).body).json();
       if (path.endsWith("/hosted_status")) {
         return Response.json({
           configured: true,
@@ -412,4 +415,208 @@ Deno.test("Live investments require both the switch and a supported institution"
     windowFor("ins_11", 600);
     equal((await connect("schwab")).status, 200);
     equal(target, "ins_11");
+  }));
+
+Deno.test("Venmo verifies Production metadata and binds Transactions to one authorized window through discovery", () =>
+  setup(async () => {
+    const institution = "ins_132083";
+    const name = "Venmo - Personal";
+    const expires = Math.floor(Date.now() / 1000) + 600;
+    const gate = (value: string) =>
+      Deno.env.set("PLAID_PRODUCTION_LINKING_ENABLED", value);
+    const connect = (overrides = {}) =>
+      create(post({
+        action: "connect",
+        confirm: "production",
+        bank: "venmo",
+        product: "transactions",
+        ...overrides,
+      }));
+    let metadata = {
+      institution_id: institution,
+      name,
+      products: ["transactions"],
+    };
+    let selected = institution, discovered = institution, type = "depository";
+    let encrypted = "",
+      ciphertext = "",
+      outcome = "",
+      reservations = 0,
+      exchanges = 0;
+    const key = await loadItemKey();
+    globalThis.fetch = async (input, init) => {
+      const endpoint = new URL(String(input));
+      const body = await new Response((init as RequestInit)?.body ?? "{}")
+        .json();
+      if (
+        !endpoint.pathname.startsWith("/rest/") &&
+        !endpoint.pathname.startsWith("/auth/")
+      ) {
+        equal(endpoint.hostname, "production.plaid.com");
+      }
+      switch (endpoint.pathname) {
+        case "/auth/v1/user":
+          return Response.json({ id: user, role: "authenticated" });
+        case "/institutions/get_by_id":
+          return Response.json({ institution: metadata });
+        case "/rest/v1/rpc/hosted_status":
+          return Response.json({
+            configured: true,
+            venmo_available: true,
+            items: [{ bank: "chase" }],
+          });
+        case "/rest/v1/rpc/reserve_venmo_link":
+          reservations++;
+          equal(body.p_window, expires);
+          equal(body.p_user_id, user);
+          equal(body.p_environment, "production");
+          return Response.json({ id });
+        case "/link/token/create":
+          deepStrictEqual(body.products, ["transactions"]);
+          equal(body.access_token, undefined);
+          return Response.json({
+            link_token: "link-production-wallet",
+            hosted_link_url: url,
+            expiration: "later",
+          });
+        case "/rest/v1/rpc/publish_hosted_link":
+          encrypted = body.p_ciphertext;
+          return Response.json(null);
+        case "/rest/v1/rpc/claim_hosted_job":
+          return Response.json({
+            id,
+            user_id: user,
+            lease: id,
+            institution,
+            product: "transactions",
+            update: false,
+            window: expires,
+            encrypted_link: encrypted,
+            item_id: "wallet",
+            ciphertext,
+          });
+        case "/link/token/get":
+          return Response.json({
+            link_token: body.link_token,
+            link_sessions: [{
+              finished_at: "now",
+              results: {
+                item_add_results: [{
+                  public_token: "public-production-wallet",
+                  institution: { institution_id: selected },
+                }],
+              },
+            }],
+          });
+        case "/rest/v1/rpc/begin_hosted_exchange":
+          return Response.json(body.p_institution === institution);
+        case "/item/public_token/exchange":
+          exchanges++;
+          return Response.json({
+            access_token: "access-production-wallet",
+            item_id: "wallet",
+          });
+        case "/rest/v1/rpc/checkpoint_hosted_item":
+          ciphertext = body.p_ciphertext;
+          equal(
+            await openToken(key, ciphertext, user, "wallet"),
+            "access-production-wallet",
+          );
+          encrypted = "";
+          gate("false");
+          return Response.json(null);
+        case "/accounts/get":
+          return Response.json({
+            item: { institution_id: discovered },
+            accounts: [
+              {
+                account_id: "wallet",
+                name: "Personal",
+                type,
+                balances: { iso_currency_code: "USD", current: null },
+              },
+            ],
+          });
+        case "/rest/v1/rpc/finish_hosted_job":
+          outcome = body.p_result;
+          if (outcome === "ready") {
+            equal(body.p_accounts[0].current_balance_minor, null);
+          }
+          return Response.json(null);
+        default:
+          throw Error("Unexpected request");
+      }
+    };
+    equal((await connect({ confirm: "sandbox" })).status, 409);
+    Deno.env.set("PLAID_ENV", "production");
+    const verify = () => create(post({ action: "verify", bank: "venmo" }));
+    deepStrictEqual(await (await verify()).json(), {
+      institution,
+      name,
+      product: "transactions",
+    });
+    for (
+      const value of [
+        "false",
+        "true",
+        "ins_11:" + expires,
+        institution + ":" + (expires - 700),
+        institution + ":" + (expires + 500),
+      ]
+    ) {
+      gate(value);
+      equal((await connect()).status, 409);
+    }
+    gate(institution + ":" + expires);
+    for (
+      const invalid of [
+        { product: "investments" },
+        { product: undefined },
+        { bank: "other" },
+        { bank: "fidelity", product: undefined },
+        { action: "reauth", itemId: id },
+      ]
+    ) {
+      equal((await connect(invalid)).status, 409);
+    }
+    const original = metadata;
+    for (
+      const invalid of [
+        { name: "Venmo Credit" },
+        { institution_id: "ins_56" },
+        { products: ["balance"] },
+      ]
+    ) {
+      metadata = { ...original, ...invalid };
+      equal((await connect()).status, 409);
+    }
+    metadata = original;
+    equal(reservations, 0);
+    const status = await (await create(post({ action: "status" }))).json();
+    equal(status.venmoLinking, true);
+    equal(status.investmentLinking, false);
+    equal(status.enabled, false);
+    equal((await connect()).status, 200);
+    equal(reservations, 1);
+    gate(institution + ":" + (expires + 1));
+    equal((await run()).status, 200);
+    equal(outcome, "review");
+    gate(institution + ":" + expires);
+    selected = "ins_56";
+    equal((await run()).status, 200);
+    equal(exchanges, 0);
+    selected = institution;
+    discovered = "ins_56";
+    outcome = "";
+    equal((await run()).status, 200);
+    equal(outcome, "review");
+    discovered = institution;
+    type = "credit";
+    outcome = "";
+    equal((await run()).status, 200);
+    equal(outcome, "review");
+    type = "depository";
+    equal((await run()).status, 200);
+    equal(outcome, "ready");
+    equal(exchanges, 1);
   }));

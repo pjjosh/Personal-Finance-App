@@ -31,7 +31,7 @@ export function openHosted(url, run = spawnSync) {
   if (result.status !== 0) throw Error('Browser unavailable');
 }
 
-const names = { chase: 'Chase', fidelity: 'Fidelity', schwab: 'Charles Schwab' };
+const names = { chase: 'Chase', fidelity: 'Fidelity', schwab: 'Charles Schwab', venmo: 'Venmo - Personal' };
 
 export async function link({ config, action, investments = false, bank, ask, show, open = openHosted, pause = sleep, request = fetch }) {
   const { url, key } = config;
@@ -74,9 +74,25 @@ export async function link({ config, action, investments = false, bank, ask, sho
   if (!auth.access_token) throw Error('Sign-in failed');
   jwt = auth.access_token;
   try {
+    const wallet = bank === 'venmo';
+    if (action === 'verify' || wallet) {
+      if (!wallet || investments || !['verify', 'connect'].includes(action)) return false;
+      const info = await invoke({ action: 'verify', bank });
+      if (info.institution !== 'ins_132083' || info.name !== names.venmo || info.product !== 'transactions') return false;
+      show('Plaid Production lists Venmo - Personal (ins_132083) with Transactions. Verify project access and remaining Items in the Dashboard.');
+      if (action === 'verify') return true;
+      const remaining = (await ask('Remaining Production Items confirmed on Dashboard (positive count or UNLIMITED)')).trim();
+      if (remaining !== 'UNLIMITED' && !/^[1-9]\d*$/.test(remaining)) {
+        show('Stop. Verify remaining cumulative Item capacity before connecting.');
+        return false;
+      }
+    }
+    const available = state => wallet ? state.venmoAvailable === true
+      : ['fidelity', 'schwab'].includes(bank) && state.investmentBanks?.includes(bank);
+    const authorized = state => wallet ? state.venmoLinking : state.investmentLinking;
     let state = await status();
     if (bank && (action !== 'connect' || state.mode !== 'production' ||
-        !['fidelity', 'schwab'].includes(bank) || !state.investmentBanks?.includes(bank))) {
+        !available(state))) {
       show('Connection unavailable or already reserved. Check status before trying again.');
       return false;
     }
@@ -87,7 +103,7 @@ export async function link({ config, action, investments = false, bank, ask, sho
     // Sign in before the Production window opens. Only the server can enable linking.
     const firstChase = !bank && state.enabled === false && !state.latest && state.items?.length === 0;
     if (action === 'connect' && state.mode === 'production' && state.configured && !state.busy &&
-        (firstChase || (bank && state.investmentLinking === false))) {
+        (firstChase || (bank && authorized(state) === false))) {
       const previous = state.latest?.id;
       show('Signed in. ' + names[bank ?? 'chase'] + ' linking is disabled. Keep this terminal open for up to 10 minutes.');
       const timeout = AbortSignal.timeout(10 * 60 * 1000);
@@ -99,7 +115,7 @@ export async function link({ config, action, investments = false, bank, ask, sho
         return false;
       }
       state = await status();
-      if (state.mode !== 'production' || (bank ? state.latest?.id !== previous || !state.investmentBanks?.includes(bank)
+      if (state.mode !== 'production' || (bank ? state.latest?.id !== previous || !available(state)
         : state.items?.length !== 0 || state.latest)) {
         show('Connection status changed. Check the existing session before proceeding.');
         return false;
@@ -111,7 +127,8 @@ export async function link({ config, action, investments = false, bank, ask, sho
     items.forEach((item, i) => show((i + 1) + '. ' + item.name.replace(/[\p{C}]/gu, '') +
       (item.attention ? ' (reauthentication needed)' : '')));
     if (!configured) { show('Configure the Supabase worker for this project first.'); return false; }
-    if (latest) show(messages[latest.state]);
+    // A past bank's ready state must not look like a successful new connection.
+    if (latest && (!wallet || busy)) show(messages[latest.state]);
     if (action === 'status') return true;
     if (busy) return false;
     let itemId;
@@ -122,7 +139,7 @@ export async function link({ config, action, investments = false, bank, ask, sho
       itemId = items[index - 1]?.id;
       if (!itemId) throw Error('Invalid selection');
       selected = items[index - 1].bank ?? (items[index - 1].name === 'Chase' ? 'chase' : undefined);
-    } else if (!(bank ? state.investmentLinking : enabled)) {
+    } else if (!(bank ? authorized(state) : enabled)) {
       show('New connections disabled. For an existing bank use reauth.');
       return false;
     }
@@ -131,13 +148,18 @@ export async function link({ config, action, investments = false, bank, ask, sho
       const phrase = (itemId ? 'REAUTH ' : 'CONNECT ') + selected.toUpperCase();
       if (await ask('Real ' + names[selected] + ' accounts. Type ' + phrase + ' to proceed') !== phrase) return false;
     } else show('Use Sandbox test credentials only.');
-    const session = await invoke({ action, itemId, confirm: mode, ...((investments || bank) && { product: 'investments', bank }) });
+    const session = await invoke({ action, itemId, confirm: mode, ...((investments || bank) && { product: wallet ? 'transactions' : 'investments', bank }) });
     open(session.url);
-    show('Finish in the browser. The server can finish even if you close this terminal.');
+    show(wallet ? 'Select only Venmo - Personal. Keep Terminal open and have the operator ready to disable linking.'
+      : 'Finish in the browser. The server can finish even if you close this terminal.');
     for (let i = 0; i < 100; i++) {
       await pause(10000);
       const result = (await status()).latest;
       if (result?.id !== session.id) break;
+      if (wallet && result.state === 'discovering') {
+        show('Encrypted Item saved. Disable Production linking now. Account discovery will continue. Check status before using the account.');
+        return true;
+      }
       if (!['creating', 'waiting', 'exchanging', 'discovering'].includes(result.state)) {
         show(messages[result.state]);
         return result.state === 'ready';
@@ -146,6 +168,7 @@ export async function link({ config, action, investments = false, bank, ask, sho
     show('Run status later to check the result.');
     return false;
   } finally {
+    if (bank === 'venmo' && action === 'connect') show('Set Production linking to false immediately and verify it before any further action.');
     // The default Supabase logout scope would also revoke the phone session.
     await post('/auth/v1/logout?scope=local', {}).catch(() => {});
     jwt = undefined;
@@ -155,13 +178,13 @@ export async function link({ config, action, investments = false, bank, ask, sho
 async function main() {
   const [action, ...flags] = process.argv.slice(2);
   const investments = flags.includes('--investments');
-  const banks = flags.filter(f => ['--fidelity', '--schwab'].includes(f));
+  const banks = flags.filter(f => ['--fidelity', '--schwab', '--venmo'].includes(f));
   const bank = banks[0]?.slice(2);
-  if (!['status', 'connect', 'reauth'].includes(action) || flags.some(f => !['--hosted','--investments','--fidelity','--schwab'].includes(f)) ||
-      new Set(flags).size !== flags.length || ((investments || bank) && action !== 'connect') ||
+  if (!['status', 'connect', 'reauth', 'verify'].includes(action) || flags.some(f => !['--hosted','--investments','--fidelity','--schwab','--venmo'].includes(f)) ||
+      new Set(flags).size !== flags.length || (action === 'verify' ? bank !== 'venmo' : (investments || bank) && action !== 'connect') ||
       (bank && (investments || banks.length !== 1 || !flags.includes('--hosted'))) ||
       !process.stdin.isTTY) {
-    console.error('Use node scripts/link.mjs status|connect|reauth [--hosted]. For connect, choose --investments in Sandbox or --hosted with --fidelity or --schwab.');
+    console.error('Use node scripts/link.mjs status|connect|reauth [--hosted]. For connect, choose --investments in Sandbox or --hosted with --fidelity, --schwab or --venmo. Read-only discovery uses verify --hosted --venmo.');
     process.exitCode = 1;
     return;
   }

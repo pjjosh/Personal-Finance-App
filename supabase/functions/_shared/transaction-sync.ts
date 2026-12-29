@@ -1,6 +1,11 @@
 import { object, RequestError, requiredString } from "./http.ts";
 import { plaidClient, PlaidError } from "./plaid.ts";
-import { environment, validateAccessToken, webhookUrl } from "./environment.ts";
+import {
+  checkOwner,
+  environment,
+  validateAccessToken,
+  webhookUrl,
+} from "./environment.ts";
 import { rpc } from "./supabase.ts";
 import { loadItemKey, openToken } from "./token-encryption.ts";
 import { InvalidData, PaginationError, readChanges } from "./transactions.ts";
@@ -15,10 +20,12 @@ export async function synchronize(ticket: string) {
   const run = { p_run_id: requiredString(job.run_id) };
   let code = "token_unavailable";
   try {
+    const user = requiredString(job.user_id);
+    checkOwner(user);
     const token = await openToken(
       await loadItemKey(),
       requiredString(job.ciphertext),
-      requiredString(job.user_id),
+      user,
       requiredString(job.plaid_item_id),
     );
     validateAccessToken(token);
@@ -30,7 +37,7 @@ export async function synchronize(ticket: string) {
     }
     code = "provider_error";
     const start = job.cursor === null ? null : requiredString(job.cursor);
-    const batch = await readChanges(plaid, token, start);
+    const batch = await readChanges(plaid, token, start, job.wallet === true);
     code = "write_failed";
     await rpc("complete_transaction_sync", {
       ...run,

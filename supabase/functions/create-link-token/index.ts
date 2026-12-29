@@ -1,8 +1,10 @@
 import {
+  authorizationWindow,
   checkOwner,
   environment,
   investmentBanks,
   linkingEnabled,
+  venmo,
   webhookUrl,
 } from "../_shared/environment.ts";
 import {
@@ -32,6 +34,9 @@ export const handler = serve(async (request) => {
     p_environment: mode,
     p_worker_url: secret("SUPABASE_URL") + "/functions/v1/sync-transactions",
   };
+  if (action === "verify" && bank === "venmo" && mode === "production") {
+    return await plaidClient().verifyVenmo();
+  }
   if (action === "status") {
     const state = object(await rpc("hosted_status", scope));
     const latest = state.latest ? object(state.latest) : null;
@@ -45,6 +50,9 @@ export const handler = serve(async (request) => {
       : [];
     return {
       mode,
+      venmoAvailable: mode === "production" && state.venmo_available === true,
+      venmoLinking: mode === "production" && state.venmo_available === true &&
+        state.configured === true && !busy && linkingEnabled(venmo),
       investmentBanks: Object.entries(investmentBanks).filter(([, id]) =>
         targets.includes(id)
       ).map(([name]) => name),
@@ -63,12 +71,19 @@ export const handler = serve(async (request) => {
   }
   const update = action === "reauth";
   const investments = product === "investments";
-  const target = bank === "fidelity" || bank === "schwab"
+  const wallet = bank === "venmo";
+  const target = wallet
+    ? venmo
+    : bank === "fidelity" || bank === "schwab"
     ? investmentBanks[bank]
     : null;
   if (
-    (product !== undefined && (!investments || update)) ||
-    (bank !== undefined && (!investments || mode !== "production")) ||
+    (update && (product !== undefined || bank !== undefined)) ||
+    (bank !== undefined &&
+      (mode !== "production" || !target || (!wallet && !investments))) ||
+    (wallet
+      ? product !== "transactions"
+      : product !== undefined && !investments) ||
     (investments && mode === "production" && !target)
   ) {
     throw new RequestError(409, "linking_disabled");
@@ -83,7 +98,14 @@ export const handler = serve(async (request) => {
   webhookUrl();
   const key = await loadItemKey();
   const plaid = plaidClient();
-  const reservation = target
+  // Server-owned ID only. Fail closed before allocating a session.
+  if (wallet) await plaid.verifyVenmo();
+  const reservation = wallet
+    ? await rpc("reserve_venmo_link", {
+      ...scope,
+      p_window: authorizationWindow(venmo),
+    })
+    : target
     ? await rpc("reserve_live_investment_link", {
       ...scope,
       p_institution: target,

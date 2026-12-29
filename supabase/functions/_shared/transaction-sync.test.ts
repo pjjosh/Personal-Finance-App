@@ -38,6 +38,7 @@ async function mocked(
 ) {
   const env = {
     PLAID_ENV: "sandbox",
+    PLAID_OWNER_ID: "owner",
     PLAID_PRODUCTION_LINKING_ENABLED: "false",
     SUPABASE_URL: "https://supabase.test",
     SUPABASE_SECRET_KEYS: '{"default":"sb_secret_test"}',
@@ -656,4 +657,31 @@ Deno.test("Investment jobs preserve exact fields, paginate, and fail closed on i
       "login_required",
     ]);
   });
+});
+
+Deno.test("Wallet import tolerates absent names and counts optional fields without retaining participant metadata", () => {
+  const page = normalizePage({
+    ...empty,
+    next_cursor: "next",
+    added: [{
+      ...purchase,
+      amount: "-19.05",
+      name: null,
+      payment_meta: { payer: "sensitive payer", reason: "sensitive note" },
+      counterparties: [{ name: "sensitive participant" }],
+      original_description: "sensitive description",
+    }],
+  }, true);
+  const change = page.changes[0];
+  if (change.operation !== "added") throw Error();
+  equal(change.amount_minor, "1905");
+  equal(change.description_raw, null);
+  equal(change.merchant_name_raw, null);
+  equal(JSON.stringify(change).includes("sensitive"), false);
+  const flags = JSON.parse(JSON.stringify(change));
+  equal(flags.has_counterparty, true);
+  equal(flags.has_payer, true);
+  equal(flags.has_payee, false);
+  equal(flags.has_reason, true);
+  equal(flags.has_original, true);
 });
