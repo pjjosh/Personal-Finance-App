@@ -5,7 +5,7 @@ import type { BudgetCategory, BudgetMonth } from '../../repositories/budgets';
 import { formatBalance } from '../../repositories/connected-accounts';
 import { ListRow, categoryIcon } from '../../components/ListRow';
 import { spacing, typography } from '../../theme/styles';
-import { AppText, Card, Metric, Progress } from '../../components/ui';
+import { AppText, Amount, Card, Metric, Progress } from '../../components/ui';
 import { labelMonth, rateLabel } from './model';
 
 export function MonthlyMetrics({ report, showAllocation = false }: { report: BudgetMonth; showAllocation?: boolean }) {
@@ -58,7 +58,7 @@ export function BudgetProgress({ report, preview = false, current = true }: {
     {report.version ? <>
       <AppText variant="muted" style={{ fontWeight: '600' }}>{over ? 'Over budget' :
         current ? 'Remaining this month' : 'Remaining in ' + labelMonth(report.month)}</AppText>
-      <Text style={[styles.heroValue, { color: over ? colors.negative : colors.primary }]}>{value}</Text>
+      <Amount variant="heroValue" color={over ? colors.negative : colors.primary}>{value}</Amount>
       <AppText variant="muted">{committed} of {money(report.target)} allocated</AppText>
       {progress}
       <View style={styles.sectionHeading}>
@@ -92,14 +92,18 @@ export function BudgetLine({ line, report }: { line: BudgetCategory; report: Bud
 }
 
 export function CategoryTotals({ line, currency }: { line: BudgetCategory; currency: string }) {
-  const { styles } = useTheme();
+  const { colors } = useTheme();
   const money = (amount: string) => formatBalance(amount, currency);
+  const over = line.remaining?.startsWith('-');
+  const committed = (BigInt(line.posted) + BigInt(line.pending)).toString();
   return <>
-    {line.progress !== null && <Progress label={line.name + ' committed'} basisPoints={Number(line.progress)} />}
-    <Text style={styles.muted}>{money(line.posted)} posted · {money(line.pending)} pending
-      {line.target !== null && ' · ' + money(line.target) + ' target'}</Text>
-    {line.remaining !== null && <Text style={line.remaining.startsWith('-') ? styles.error : styles.body}>
-      {line.remaining.startsWith('-') ? money(line.remaining.slice(1)) + ' over budget' : money(line.remaining) + ' remaining'}
-    </Text>}
+    <AppText variant="muted">{line.remaining === null ? 'Committed' : over ? 'Over budget' : 'Remaining'}</AppText>
+    <Amount variant="heroValue" color={over ? colors.negative : colors.primary}>
+      {money(line.remaining === null ? committed : over ? line.remaining.slice(1) : line.remaining)}
+    </Amount>
+    {line.target !== null && <AppText>{money(committed)} committed of {money(line.target)} allocated</AppText>}
+    {line.progress !== null && <Progress label={line.name + ' committed'} basisPoints={Number(line.progress)} over={over} />}
+    <AppText variant="muted">{money(line.posted)} posted · {money(line.pending)} pending</AppText>
+    <AppText variant="muted">{line.target === null ? 'No target' : line.progress === null ? 'Zero allocation' : rateLabel(line.progress) + ' used'}</AppText>
   </>;
 }

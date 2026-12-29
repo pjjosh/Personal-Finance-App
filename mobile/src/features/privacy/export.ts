@@ -35,7 +35,7 @@ export async function exportData(mode: ConnectionMode, format: Format, signal: A
   const directory = folder();
   directory.create({ idempotent: true });
   const job = await startExport(mode, format, signal);
-  const file = new File(directory, 'finance-' + mode + '-' + job.id + '.' + format);
+  const file = new File(directory, 'finly-' + mode + '-' + job.id + '.' + format);
   try {
     file.create();
     const handle = file.open(FileMode.WriteOnly);

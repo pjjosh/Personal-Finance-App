@@ -1,15 +1,17 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useTheme } from '../../theme/ThemeProvider';
-import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
+import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { type Entry, getDetail, saveLedger } from '../../repositories/ledger';
 import { useFinance } from '../connect/FinanceProvider';
 import { useConnectedData } from '../connect/use-connected-data';
 import { TransactionRecurring } from '../recurring/RecurringEditor';
-import { EntryRow, flowLabel } from './EntryRow';
-import { CacheNotice, Action, Card, ChoiceList, AmountCard, LinkText, Screen, Section, Input, Toggle } from '../../components/ui';
+import { IconTile, ListRow } from '../../components/ListRow';
+import { dateLabel } from '../net-worth/model';
+import { EntryRow, entryIcon, flowLabel, signedAmount } from './EntryRow';
+import { CacheNotice, Action, Amount, Card, ChoiceList, LoadingState, LinkText, Screen, Section, Input, Toggle } from '../../components/ui';
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getDetail>>>;
 const flows = ['auto', 'expense', 'income', 'transfer', 'investment', 'adjustment'].map((value) => ({
@@ -17,27 +19,43 @@ const flows = ['auto', 'expense', 'income', 'transfer', 'investment', 'adjustmen
 }));
 
 export function ConnectedDetailScreen() {
-  const { styles } = useTheme();
+  const { styles, colors } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const read = useCallback((mode: ConnectionMode, signal: AbortSignal) => getDetail(mode, signal, id), [id]);
   const { data, state, failed, reload, cached, online, fetchedAt, readOnly } = useConnectedData(['detail', id], read);
   if (!data || !state || data.entry.id !== id) {
     return <Screen title="Transaction" detail>
-      <Text style={styles.muted}>{failed && !online ? 'This transaction is not saved on this device.' : failed ? 'Unable to load transaction.' : data === null ?
-        'This transaction is no longer available. A posted entry may have replaced it.' : 'Loading…'}</Text>
-      <Action label="Refresh" onPress={reload} />
+      {failed ? <Text accessibilityRole="alert" style={styles.error}>{online ? 'Unable to load transaction.' :
+        'This transaction is not saved on this device.'}</Text> : data === null ?
+        <Text style={styles.muted}>This transaction is no longer available. A posted entry may have replaced it.</Text> :
+        <LoadingState label="Loading transaction…" />}
+      {online && (failed || data === null) && <Action label="Refresh" onPress={reload} />}
       <LinkText href="/transactions">Open Activity</LinkText>
     </Screen>;
   }
   const { entry } = data;
   return (
-    <Screen title={entry.merchant} subtitle={entry.account} detail>
-      <AmountCard label={(entry.pending ? 'Pending' : 'Posted') + ' · ' + entry.date}
-        value={formatBalance(entry.amount, entry.currency)} note={flowLabel(entry) + ' · ' + (entry.category ?? 'Uncategorized')} />
+    <Screen title="Transaction" detail>
+      <Card>
+        <View style={styles.brandedHeading}>
+          <IconTile name={entryIcon(entry)} />
+          <View style={styles.rowLabel}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>{entry.merchant}</Text>
+            <Text style={styles.muted}>{dateLabel(entry.date)}</Text>
+          </View>
+        </View>
+        <Amount variant="heroValue" color={colors.text}>{signedAmount(entry)}</Amount>
+        <View style={styles.sectionHeading}>
+          <Text style={[styles.badge, !entry.pending && { backgroundColor: colors.primarySoft, color: colors.primary }]}>
+            {entry.pending ? 'Pending' : 'Posted'}
+          </Text>
+          {entry.review && <Text style={styles.badge}>Needs review</Text>}
+          <Text style={styles.muted}>{flowLabel(entry) + ' · ' + (entry.category ?? 'Uncategorized')}</Text>
+        </View>
+      </Card>
       <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
       {online && failed && <Text accessibilityRole="alert" style={styles.error}>Could not refresh. Check your connection.</Text>}
       {online && failed && <Action label="Retry transaction" onPress={reload} />}
-      {!readOnly && !entry.pending && <TransactionRecurring key={entry.id + entry.updated_at} entry={entry} />}
       <Editor key={entry.id + entry.updated_at} detail={data} mode={state.mode} reload={reload} readOnly={readOnly} />
     </Screen>
   );
@@ -57,6 +75,7 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
   const [excluded, setExcluded] = useState(entry.excluded_from_budget);
   const dirty = excluded !== entry.excluded_from_budget || category !== initialCategory || flow !== initialFlow ||
     merchant !== (entry.override ?? '') || note !== (entry.note ?? '');
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   async function apply(action: 'edit' | 'confirm' | 'reject' | 'unlink', other?: Entry) {
@@ -72,20 +91,49 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
       setBusy(false);
     }
   }
-  // Keep unsaved inputs mounted across connectivity changes for the same edit version.
-  if (readOnly) return <Card>
-    <Text style={styles.body}>{entry.description ?? entry.merchant}</Text>
-    {!!entry.note && <Text style={styles.body}>{entry.note}</Text>}
+  function discard() {
+    setExcluded(entry.excluded_from_budget);
+    setCategory(initialCategory);
+    setFlow(initialFlow);
+    setMerchant(entry.override ?? '');
+    setNote(entry.note ?? '');
+    setFailed(false);
+    setEditing(false);
+  }
+
+  const edit = readOnly || busy ? undefined : () => setEditing(true);
+  const summary = <>
+    <View>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Details</Text>
+      <ListRow icon="accounts" title="Account" subtitle={entry.account} divider
+        href={{ pathname: '/connected-account/[id]', params: { id: entry.account_id } }} />
+      <ListRow icon="target" title="Category" subtitle={entry.category ?? 'Uncategorized'} divider onPress={edit} />
+      <ListRow icon="other" title={entry.original_merchant ? 'Original merchant' : 'Merchant'} subtitle={entry.original_merchant ?? entry.merchant} divider onPress={edit} />
+      <ListRow icon="note" title="Notes" subtitle={entry.note || 'No notes'} onPress={edit} />
+      {!!entry.description && <Text style={styles.muted}>{entry.description}</Text>}
+    </View>
+    <View>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Rules &amp; treatment</Text>
+      <ListRow icon="activity" title={flowLabel(entry)} divider onPress={edit}
+        subtitle={'Type source · ' + entry.cashflow_source.replaceAll('_', ' ')} />
+      <ListRow icon="budget" title="Exclude from budget and savings" value={entry.excluded_from_budget ? 'Yes' : 'No'}
+        subtitle={'Category source · ' + (entry.category_source ?? 'Unknown')} onPress={edit} />
+      {!readOnly && <ListRow icon="filters" title="Create rule from transaction"
+        href={{ pathname: '/category-rules', params: { source: entry.id } }} />}
+    </View>
+  </>;
+  // The draft survives temporary read-only states for this entry version.
+  if (readOnly) return <>
     <Text style={styles.muted}>Read only · Refresh online to edit this transaction.</Text>
     {dirty && <Text style={styles.muted}>You have unsaved changes. Stay on this page to keep your draft.</Text>}
-  </Card>;
+    {summary}
+  </>;
   return <>
-    <Card>
-      {entry.description && <Text style={styles.body}>{entry.description}</Text>}
-      <Text style={styles.muted}>Category source · {entry.category_source ?? 'Unknown'}</Text>
-      <Text style={styles.muted}>Type source · {entry.cashflow_source.replaceAll('_', ' ')}</Text>
-      <LinkText href={{ pathname: '/category-rules', params: { source: entry.id } }}>Create rule from transaction</LinkText>
-    </Card>
+    {!editing && summary}
+    {failed && <>
+      <Text accessibilityRole="alert" style={styles.error}>Could not save. Retry or refresh to check for changes.</Text>
+      <Action label="Discard draft and refresh" onPress={() => { discard(); reload(); }} />
+    </>}
     {dirty && (related.length > 0 || entry.transfer_group_id) && (
       <Text style={styles.muted}>Save your edits before changing transfer links.</Text>
     )}
@@ -103,30 +151,22 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
         <Action label="Reject match" disabled={busy || dirty} onPress={() => apply('reject', item)} />
       </Card>)}
     </Section>}
-    <Section title="Edit transaction">
+    {editing ? <Section title="Edit transaction">
       <Card>
-        <ChoiceList label="Category" selected={category} onSelect={setCategory}
+        <ChoiceList disabled={busy} label="Category" selected={category} onSelect={setCategory}
           options={[{ value: '', label: 'Automatic' }, ...options]} />
-        {!entry.transfer_group_id && <ChoiceList label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
+        {!entry.transfer_group_id && <ChoiceList disabled={busy} label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
         <Text style={styles.inputLabel}>Exclude from budget and savings</Text>
         <Toggle accessibilityLabel="Exclude from budget and savings" value={excluded} onValueChange={setExcluded} disabled={busy} />
         <Text style={styles.inputLabel}>Merchant override</Text>
-        <Input accessibilityLabel="Merchant override" value={merchant} onChangeText={setMerchant}
+        <Input editable={!busy} accessibilityLabel="Merchant override" value={merchant} onChangeText={setMerchant}
           maxLength={160} placeholder={entry.original_merchant ?? 'Original merchant'} />
         <Text style={styles.inputLabel}>Note</Text>
-        <Input accessibilityLabel="Note" value={note} onChangeText={setNote} multiline maxLength={2000} />
-        {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Retry or refresh to check for changes.</Text>}
-        {failed && <Action label="Discard draft and refresh" onPress={() => {
-          setExcluded(entry.excluded_from_budget);
-          setCategory(initialCategory);
-          setFlow(initialFlow);
-          setMerchant(entry.override ?? '');
-          setNote(entry.note ?? '');
-          setFailed(false);
-          reload();
-        }} />}
+        <Input editable={!busy} accessibilityLabel="Note" value={note} onChangeText={setNote} multiline maxLength={2000} />
         <Action label={busy ? 'Saving…' : 'Save changes'} disabled={busy} emphasis onPress={() => apply('edit')} />
+        <Action label="Cancel" disabled={busy} onPress={discard} />
       </Card>
-    </Section>
+    </Section> : <Action label="Edit transaction" emphasis disabled={busy} onPress={() => setEditing(true)} />}
+    {!entry.pending && <TransactionRecurring entry={entry} />}
   </>;
 }

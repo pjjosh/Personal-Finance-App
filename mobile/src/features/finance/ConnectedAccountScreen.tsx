@@ -1,14 +1,18 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Text } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Text, View } from 'react-native';
 
+import { allActivity } from '../../repositories/activity';
+import { IconTile, ListRow } from '../../components/ListRow';
+import { accountDisplay } from './account-display';
+import { ActivityResults } from './ActivityResults';
 import { useTheme } from '../../theme/ThemeProvider';
 import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
 import { activityPageSize, getConnectedAccountDetail, type Holding, type InvestmentActivity } from '../../repositories/investments';
 import { getDiagnostics } from '../../repositories/sync';
 import { accountHealth } from '../sync/model';
 import { useConnectedData } from '../connect/use-connected-data';
-import { CacheNotice, Action, Card, AmountCard, LinkText, Row, Screen, Section } from '../../components/ui';
+import { CacheNotice, Action, Amount, Card, LoadingState, LinkText, Row, Screen, Section } from '../../components/ui';
 import { accountGroup, healthLabel } from '../investments/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { staleBalance } from '../net-worth/model';
@@ -42,41 +46,53 @@ function ActivityRow({ item }: { item: InvestmentActivity }) {
 }
 
 export function ConnectedAccountScreen() {
-  const { styles } = useTheme();
+  const { styles, colors } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [page, setPage] = useState(0);
   const read = useCallback(async (mode: ConnectionMode, signal: AbortSignal) => ({
     id, page, result: await getConnectedAccountDetail(mode, signal, id, page),
   }), [id, page]);
   const { data, failed, reload, fetchedAt, cached, online, viewedAt } = useConnectedData(['account', id, page], read);
-  const { data: diagnostics } = useConnectedData(['diagnostics'], getDiagnostics);
-  const current = data?.id === id ? data : undefined;
+  const diagnostics = useConnectedData(['diagnostics'], getDiagnostics);
+  const current = data?.id === id && (!data.result || data.result.account.id === id) ? data : undefined;
   const result = current?.result;
   const account = result?.account;
   const status = result?.status;
   const rows = current?.page === page ? result?.activity : undefined;
   const timestamp = account?.asOf ?? account?.observedAt;
-  return <Screen title={account?.name ?? 'Connected account'} detail
-    subtitle={account && [account.institution, accountGroup(account)].filter(Boolean).join(' · ')}>
+  const filters = useMemo(() => ({ ...allActivity, account: id }), [id]);
+  const display = account && accountDisplay(account);
+  return <Screen title="Account detail" detail>
     <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
     {failed && page > 0 && <Action label="Newer activity" onPress={() => setPage(page - 1)} />}
     {online && failed && <Card>
       <Text accessibilityRole="alert" style={styles.error}>Could not refresh this account.</Text>
       <Action label="Retry" onPress={reload} />
     </Card>}
-    {result === undefined && !failed && <Text style={styles.muted}>Loading account…</Text>}
+    {result === undefined && !failed && <LoadingState label="Loading account…" />}
     {result === null && <Card>
       <Text style={styles.muted}>Account unavailable.</Text>
       <LinkText href="/accounts">Open Accounts</LinkText>
     </Card>}
-    {result && account && <>
-      <AmountCard label="Current balance" value={formatBalance(account.balanceMinor, account.currency)}
-        note={timestamp ? (account.asOf ? 'Balance as of ' : 'Observed ') + new Date(timestamp).toLocaleString() : 'Balance date unknown'}>
+    {result && account && display && <>
+      <Card hero>
+        <View style={styles.brandedHeading}>
+          <IconTile name={account.type === 'investment' ? 'budget' : account.type === 'credit' ? 'accounts' : 'bank'} />
+          <View style={styles.rowLabel}>
+            <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.onHero }]}>{account.name}</Text>
+            <Text style={styles.heroNote}>{[account.institution, accountGroup(account)].filter(Boolean).join(' · ')}</Text>
+          </View>
+        </View>
+        <Text style={styles.heroLabel}>{display.kind}</Text>
+        <Amount variant="heroValue">{display.value}</Amount>
+        <Text style={styles.heroNote}>{[display.freshness, account.currency].filter(Boolean).join(' · ')}</Text>
         {staleBalance(timestamp, viewedAt) && <Text style={styles.heroNote}>Balance may be stale.</Text>}
-      </AmountCard>
-      <Card><Row title="Sync status" subtitle={accountHealth(diagnostics, id) ?? 'View recent institution updates'} href="/sync-status" /></Card>
-      {account.type !== 'investment' && <LinkText href={{ pathname: '/transactions', params: { account: account.id } }}>View account transactions</LinkText>}
+      </Card>
       <Section title="Balance history"><BalanceHistory accountId={account.id} /></Section>
+      {account.type !== 'investment' && !!id && account.id === id && <Section title="Recent activity">
+        <ActivityResults key={id} preview filters={filters} />
+        <LinkText href={{ pathname: '/transactions', params: { account: account.id } }}>View account transactions</LinkText>
+      </Section>}
     </>}
     {result && status && <>
       <Card>
@@ -102,5 +118,7 @@ export function ConnectedAccountScreen() {
         </Card>
       </Section>
     </>}
+    {account && <ListRow framed icon="sync" title="Connection details" href="/sync-status"
+      subtitle={diagnostics.failed ? 'Status unavailable' : accountHealth(diagnostics.data, id) ?? 'View recent institution updates'} />}
   </Screen>;
 }

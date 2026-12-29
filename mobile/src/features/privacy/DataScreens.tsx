@@ -7,7 +7,8 @@ import { supabase } from '../../lib/supabase';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { deleteData, type Format, type Preview, previewDeletion } from '../../repositories/data-actions';
 import { useFinance } from '../connect/FinanceProvider';
-import { Action, Card, Row, Screen, Input } from '../../components/ui';
+import { ListRow } from '../../components/ListRow';
+import { Action, Card, Screen, Input } from '../../components/ui';
 import { clearTemporaryExports, exportData } from './export';
 
 export function ExportScreen() {
@@ -36,16 +37,18 @@ export function ExportScreen() {
     }
   }
 
-  return <Screen detail title="Export data" subtitle="Downloads connected data from Supabase.">
+  return <Screen detail title="Export data" subtitle="Download a copy of your connected data.">
+    <ListRow icon="eye" title="Private, unencrypted files" subtitle="Exports contain sensitive financial information. Save only to a trusted destination." />
     <Card>
-      <Text style={styles.body}>Files contain sensitive financial information and are unencrypted. Save only to a trusted destination.</Text>
-      <Row title="Transactions" subtitle="All visible connected activity, including pending entries. Signed amounts are in minor units." />
+      <ListRow icon="activity" title="Transactions" subtitle="All visible connected activity, including pending entries. Signed amounts are in minor units." />
       <Action label="Export CSV" disabled={busy || !online} onPress={() => void share('csv')} />
-      <Row title="Full financial archive" subtitle="Includes hidden accounts, past and removed entries, owner edits, budgets, investments, balances and recurring decisions." />
+      </Card>
+    <Card>
+      <ListRow icon="download" title="Full financial archive" subtitle="Includes hidden accounts, past and removed entries, owner edits, budgets, investments, balances and recurring decisions." />
       <Action label="Export JSON" disabled={busy || !online} onPress={() => void share('json')} />
-      {busy && <Action label="Cancel export" onPress={() => request.current?.abort()} />}
-      {message && <Text accessibilityRole="alert" style={styles.muted}>{message}</Text>}
     </Card>
+    {busy && <Action label="Cancel export" onPress={() => request.current?.abort()} />}
+    {message && <Text accessibilityRole="alert" style={styles.muted}>{message}</Text>}
   </Screen>;
 }
 
@@ -103,11 +106,14 @@ export function DeleteScreen() {
     }
   }
 
-  return <Screen detail title="Delete financial data" subtitle="This action cannot be undone.">
+  return <Screen detail title="Delete financial data">
+    <ListRow icon="trash" title="This action cannot be undone." status="Permanent" />
     <Card>
       <Text style={styles.body}>Disconnect all institutions in the selected environment and erase their history, edits, rules, budgets, balances, investments and recurring schedules. New Production linking stays disabled.</Text>
       <Text style={styles.body}>Your login, profile, shared categories, other environments and previously shared files remain. This phone will clear its offline copies and sign out.</Text>
-      {!busy && !deleted && <Row title="Export a copy first" href="/export" />}
+      {!busy && !deleted && <ListRow icon="download" title="Export a copy first" href="/export" />}
+    </Card>
+    <Card>
       {scope && <>
         <Text style={styles.error}>{scope.mode.toUpperCase()} · {scope.preview.items} connections · {scope.preview.accounts} accounts · {scope.preview.transactions} ledger entries</Text>
         <Text style={styles.body}>{scope.preview.institutions.join(', ') || 'No named institutions'}</Text>
@@ -116,7 +122,12 @@ export function DeleteScreen() {
         <Input accessibilityLabel="Deletion confirmation" autoCorrect={false}
           autoCapitalize="characters" value={phrase} editable={!busy} onChangeText={setPhrase} />
       </>}
-      {!deleted && <Action label={busy ? 'Working…' : scope ? 'Permanently delete financial data' : 'Review deletion'}
+      {scope && <Action label="Cancel review" disabled={busy} onPress={() => {
+        setPhrase('');
+        setScope(undefined);
+        setMessage('');
+      }} />}
+      {!deleted && <Action destructive={!!scope} label={busy ? 'Working…' : scope ? 'Permanently delete financial data' : 'Review deletion'}
         disabled={!online || busy || (!!scope && phrase !== expected)} onPress={() => void run(!!scope)} />}
       {deleted ? <Text accessibilityRole="alert" style={styles.body}>Server data deleted. If still signed in, reconnect and sign out in Settings.</Text>
         : !!message && <Text accessibilityRole="alert" style={styles.error}>{message}</Text>}

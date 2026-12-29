@@ -1,35 +1,19 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { categoryIcon, ListRow } from '../../components/ListRow';
 import { Action, AppText, CacheNotice, EmptyState, ErrorState, LoadingState } from '../../components/ui';
 import { activityKey, type ActivityFilters, allActivity } from '../../repositories/activity';
-import { type ConnectionMode, formatBalance } from '../../repositories/connected-accounts';
+import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { type Entry, getActivity, pageSize } from '../../repositories/ledger';
 import { spacing, typography } from '../../theme/styles';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useConnectedData } from '../connect/use-connected-data';
-import { flowLabel } from './EntryRow';
+import { EntryRow } from './EntryRow';
 
 const day = new Intl.DateTimeFormat('en-US', {
   weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 });
 
-function LedgerRow({ entry, divider, preview }: { entry: Entry; divider: boolean; preview: boolean }) {
-  const flow = flowLabel(entry);
-  const category = entry.category || 'Uncategorized';
-  const icon = entry.flow === 'transfer' ? 'activity' : entry.flow === 'income' ? 'income'
-    : entry.flow === 'investment' ? 'budget' : categoryIcon(category);
-  const status = [entry.pending && 'Pending', entry.excluded_from_budget && 'Excluded', entry.review && 'Review']
-    .filter(Boolean).join(' · ');
-  const subtitle = [flow !== 'Expense' && flow, category !== flow && category, entry.account].filter(Boolean).join(' · ');
-  const positive = BigInt(entry.amount) > 0n;
-  const value = (positive ? '+' : '') + formatBalance(entry.amount, entry.currency);
-  return <ListRow icon={icon} title={entry.merchant} divider={divider} value={value} positive={positive}
-    subtitle={preview ? subtitle + ' · ' + entry.date : subtitle} status={status}
-    label={[entry.merchant, entry.date, subtitle, !entry.pending && 'Posted', status, value].filter(Boolean).join(', ')}
-    href={{ pathname: '/connected-transaction/[id]', params: { id: entry.id } }} />;
-}
 
 // The review query returns the full filtered count, even beyond the current
 // page. Reuse its normal cache key so offline counts cover the saved window.
@@ -73,7 +57,7 @@ export function ActivityResults({ filters = allActivity, preview = false, onRevi
   const filtered = Object.values(filters).some(Boolean);
   const rows = data?.rows.slice(0, preview ? 5 : pageSize);
   const empty = page ? 'No transactions on this page.' : filters.review ? 'No transactions need review in this view.' :
-    filtered ? 'No transactions match your filters.' : cached ? 'No saved transactions.' : 'No transactions yet.';
+    preview && filters.account ? 'No recent transactions for this account.' : filtered ? 'No transactions match your filters.' : cached ? 'No saved transactions.' : 'No transactions yet.';
   return <View style={{ gap: preview ? 0 : spacing.md }}>
     {onReview && <FeedSelector filters={filters} onReview={onReview} result={failed ? undefined : data} />}
     {state?.mode === 'sandbox' && <AppText variant="muted">Sandbox activity</AppText>}
@@ -90,7 +74,7 @@ export function ActivityResults({ filters = allActivity, preview = false, onRevi
             fontSize: typography.support, marginTop: index ? spacing.lg : spacing.xs, marginBottom: spacing.xs }}>
             {day.format(new Date(entry.date + 'T12:00:00Z'))}
           </Text>}
-        <LedgerRow entry={entry} preview={preview}
+        <EntryRow entry={entry} preview={preview}
           divider={preview ? index < rows.length - 1 : rows[index + 1]?.date === entry.date} />
       </View>)}
     </View>}

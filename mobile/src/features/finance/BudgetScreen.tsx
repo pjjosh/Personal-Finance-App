@@ -10,7 +10,7 @@ import { labelMonth, shiftMonth } from '../budgeting/model';
 import { useConnectedData } from '../connect/use-connected-data';
 import { Icon } from '../../components/Brand';
 import { minimumTouchTarget, spacing } from '../../theme/styles';
-import { AppText, CacheNotice, Action, Card, Screen } from '../../components/ui';
+import { AppText, LoadingState, CacheNotice, Action, Card, Screen } from '../../components/ui';
 
 function MonthButton({ previous, disabled, onPress }: { previous?: boolean; disabled: boolean; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={previous ? 'Previous month' : 'Next month'}
@@ -65,7 +65,7 @@ export function BudgetScreen() {
       <Action label="Retry" onPress={reload} />
       {!report && request.month && <Action label="This month" onPress={() => navigate(null)} />}
     </Card>}
-    {!report && !failed && <Text style={styles.muted}>Loading budget…</Text>}
+    {!report && !failed && <LoadingState label="Loading budget…" />}
     {report && mode && <>
       <View style={[styles.card, styles.sectionHeading, { padding: 0, flexWrap: 'nowrap' }]}>
         <MonthButton previous disabled={busy || !!editing} onPress={() => navigate(shiftMonth(report.month, -1))} />

@@ -88,8 +88,8 @@ export function PrivacyGate({ signedIn, children }: { signedIn: boolean; childre
   if (!signedIn) return children;
   if (enabled === undefined) return <LoadingState fullScreen label="Checking device lock" />;
   if (enabled && locked) {
-    return <AuthScreen title="Finly is locked">
-      <Action label="Unlock" emphasis disabled={busy} onPress={() => void authenticate(false)} />
+    return <AuthScreen locked title="Finly is locked" subtitle="Use Face ID, Touch ID or your device passcode to view your finances.">
+      <Action label={busy ? 'Authenticating…' : 'Unlock'} emphasis disabled={busy} onPress={() => void authenticate(false)} />
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <Action label="Sign out" disabled={busy} onPress={() => {
         void supabase?.auth.signOut({ scope: 'local' }).then(result => {

@@ -9,7 +9,7 @@ import { useSyncSummary } from '../sync/use-sync-summary';
 import { BrandMark, Icon } from '../../components/Brand';
 import { IconTile, ListRow } from '../../components/ListRow';
 import { spacing } from '../../theme/styles';
-import { AppText, Screen, ChoiceList, Toggle, ErrorState } from '../../components/ui';
+import { Action, Card, AppText, Screen, ChoiceList, Toggle, ErrorState } from '../../components/ui';
 
 export function SettingsScreen() {
   const { styles, colors, preference, setPreference, saveFailed } = useTheme();
@@ -17,6 +17,7 @@ export function SettingsScreen() {
   const [choosing, setChoosing] = useState(false);
   const lock = useDeviceLock();
   const { store, email } = useFinance();
+  const [reviewCache, setReviewCache] = useState(false);
   const [cache, setCache] = useState('');
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -37,6 +38,7 @@ export function SettingsScreen() {
   }
 
   function clearCache() {
+    setReviewCache(false);
     setCache('Clearing…');
     void store?.clearCache().then(() => setCache('Local cache cleared.'))
       .catch(() => setCache('Could not clear all copies. Try again.'));
@@ -78,7 +80,12 @@ export function SettingsScreen() {
       {lock.error && <ErrorState>{lock.error}</ErrorState>}
       <ListRow icon="download" title="Export data" subtitle="CSV or JSON archive" href="/export" divider />
       <ListRow icon="eye" title="Clear local cache" subtitle="Remove offline copies on this phone" divider
-        disabled={!store || cache === 'Clearing…'} onPress={clearCache} />
+        disabled={!store || cache === 'Clearing…'} expanded={reviewCache} onPress={() => setReviewCache(!reviewCache)} />
+      {reviewCache && <Card>
+        <AppText>Clear offline copies on this phone? Your connected data stays in Supabase. You’ll need a connection to load it again.</AppText>
+        <Action label="Clear offline copies" disabled={!store} onPress={clearCache} />
+        <Action label="Cancel" onPress={() => setReviewCache(false)} />
+      </Card>}
       {cache && <Text accessibilityRole="alert" style={styles.muted}>{cache}</Text>}
       <ListRow icon="trash" title="Delete financial data" subtitle="Permanent action" href="/delete-data" />
     </View>

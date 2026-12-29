@@ -2,9 +2,10 @@ import { View } from 'react-native';
 
 import { ListRow } from '../../components/ListRow';
 import { AppText, CacheNotice, EmptyState, ErrorState, LinkText, LoadingState, Screen } from '../../components/ui';
-import { getConnectedAccounts, formatBalance, type ConnectedAccount } from '../../repositories/connected-accounts';
+import { getConnectedAccounts } from '../../repositories/connected-accounts';
 import { spacing } from '../../theme/styles';
 import { useConnectedData } from '../connect/use-connected-data';
+import { accountDisplay } from './account-display';
 import { accountGroup, healthLabel } from '../investments/model';
 import { BalanceHistory } from '../net-worth/BalanceHistory';
 import { staleBalance } from '../net-worth/model';
@@ -18,20 +19,6 @@ const groups = [
   { title: 'Other', kinds: ['Other'], icon: 'bank' },
 ] as const;
 
-function accountDisplay(account: ConnectedAccount) {
-  const { balanceMinor, currency, type, asOf, observedAt, investment } = account;
-  const credit = type === 'credit' || type === 'loan';
-  const owed = credit && balanceMinor?.startsWith('-');
-  const kind = credit ? (owed || balanceMinor === '0' ? 'Amount owed' : 'Credit balance')
-    : type === 'investment' ? (accountGroup(account) === 'Retirement' ? 'Retirement' : 'Investment') : 'Current balance';
-  const time = asOf ?? observedAt ?? investment?.holdings_at;
-  const freshness = time ? (asOf ? 'As of ' : observedAt ? 'Observed ' : 'Holdings synced ') +
-    new Date(time).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : 'Balance date unknown';
-  return {
-    value: formatBalance(owed && balanceMinor ? balanceMinor.slice(1) : balanceMinor, currency),
-    subtitle: [account.institution, balanceMinor !== null && currency && kind, freshness].filter(Boolean).join(' · '),
-  };
-}
 
 export function AccountsScreen() {
   const { state, data, failed, reload, cached, online, fetchedAt, viewedAt } = useConnectedData(['accounts'], getConnectedAccounts);

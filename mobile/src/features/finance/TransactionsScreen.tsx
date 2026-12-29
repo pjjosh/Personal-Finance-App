@@ -1,6 +1,8 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '../../theme/ThemeProvider';
 import { allActivity, validDates, type ActivityFilters } from '../../repositories/activity';
@@ -12,7 +14,7 @@ import { ActivityResults, FeedSelector } from './ActivityResults';
 import { minimumTouchTarget, spacing } from '../../theme/styles';
 import { Icon } from '../../components/Brand';
 import { ListRow } from '../../components/ListRow';
-import { Action, AppText, Card, ChoiceList, Screen, Input } from '../../components/ui';
+import { Action, AppText, BackButton, ChoiceList, Screen, Input } from '../../components/ui';
 
 const statusOptions = [
   { value: '', label: 'Any status' },
@@ -37,6 +39,7 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
   const accounts = useConnectedData(['accounts'], getConnectedAccounts);
   // The month report includes the owner's full category list and reporting currency.
   const budget = useConnectedData(['budget', null], getBudgetMonth);
+  const trigger = useRef<ComponentRef<typeof Pressable>>(null);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [merchant, setMerchant] = useState('');
@@ -77,9 +80,12 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
     from && 'From ' + from, to && 'Through ' + to, budgetOnly && 'Budget spending',
   ].filter(Boolean).join(' · ');
   const missingOptions = (account && !selectedAccount) || (category && !selectedCategory) || (budgetOnly && !budgetCurrency);
-  const valid = validDates(filters);
   const onReview = (value: boolean) => update({ review: value });
-  const ready = valid && !missingOptions && query === merchant;
+  const unavailable = (accounts.failed || budget.failed) && <>
+    <Text accessibilityRole="alert" style={styles.error}>Some filters are unavailable. Check your connection.</Text>
+    {accounts.online && <Action label="Retry filters" onPress={() => { accounts.reload(); budget.reload(); }} />}
+  </>;
+  const ready = !missingOptions && query === merchant;
   return (
     <Screen core title="Activity">
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
@@ -89,7 +95,7 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
             style={{ flex: 1, padding: 0, borderWidth: 0 }} placeholder="Search transactions"
             autoCorrect={false} autoCapitalize="none" returnKeyType="search" maxLength={160} />
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={open ? 'Hide filters' : 'Show filters'}
+        <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={open ? 'Hide filters' : 'Show filters'}
           accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
           style={[styles.action, { width: minimumTouchTarget, paddingHorizontal: 0, backgroundColor: colors.surface },
             !!(open || summary) && styles.selected]}>
@@ -98,33 +104,24 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
       </View>
       {!!summary && <AppText variant="muted">{summary}</AppText>}
       {!!(summary || search || review) && <Action label="Clear filters" onPress={clear} />}
-      {open && <Card>
-        <ChoiceList label="Account" options={[{ value: '', label: 'All accounts' }, ...accountOptions]}
-          selected={account} onSelect={value => update({ account: value })} />
-        <ChoiceList label="Category" options={[{ value: '', label: 'All categories' }, ...categoryOptions]}
-          selected={category} onSelect={value => update({ category: value })} />
-        <ChoiceList label="Status" options={statusOptions} selected={status}
-          onSelect={value => update({ status: value as ActivityFilters['status'] })} />
-        <ChoiceList label="Transfers" options={transferOptions} selected={transfers}
-          onSelect={value => update({ transfers: value as ActivityFilters['transfers'] })} />
-        <ChoiceList label="Scope" selected={budgetOnly ? 'budget' : 'all'}
-          options={[{ value: 'all', label: 'All transactions' }, { value: 'budget', label: 'Budget spending' }]}
-          onSelect={value => setBudgetOnly(value === 'budget')} />
-        <Text style={styles.inputLabel}>Date range</Text>
-        <Input accessibilityLabel="From date" autoCapitalize="none" maxLength={10} onChangeText={value => update({ from: value })}
-          placeholder="From · YYYY-MM-DD" value={from} />
-        <Input accessibilityLabel="Through date" autoCapitalize="none" maxLength={10} onChangeText={value => update({ to: value })}
-          placeholder="Through · YYYY-MM-DD" value={to} />
-        <Action label="Done" emphasis disabled={!valid} onPress={() => setOpen(false)} />
-      </Card>}
-      {(open || !!missingOptions) && (accounts.failed || budget.failed) && <>
-        <Text style={styles.muted}>Some filters are unavailable. Check your connection.</Text>
-        {accounts.online && <Action label="Retry filters" onPress={() => { accounts.reload(); budget.reload(); }} />}
-      </>}
+      <Modal visible={open} onRequestClose={() => setOpen(false)}
+        onDismiss={() => { if (trigger.current) AccessibilityInfo.sendAccessibilityEvent(trigger.current, 'focus'); }}>
+        {open && <FilterSheet initial={filters} search={search} budgetOnly={budgetOnly}
+          accounts={accountOptions} categories={categoryOptions} cancel={() => setOpen(false)}
+          apply={(draft, text, budget) => {
+            setSearch(text);
+            setMerchant(text.trim().toLowerCase());
+            setFilters(draft);
+            setBudgetOnly(budget);
+            setOpen(false);
+          }}>
+          {unavailable}
+        </FilterSheet>}
+      </Modal>
+      {!!missingOptions && unavailable}
       {ready ? <ActivityResults key={JSON.stringify([criteria, accounts.online])} filters={criteria} onReview={onReview} /> : <>
         <FeedSelector filters={criteria} onReview={onReview} />
-        {!valid ? <Text accessibilityRole="alert" style={styles.error}>Enter valid dates in YYYY-MM-DD order, with the start before or on the end.</Text>
-          : missingOptions ? <AppText variant="muted">Selected filters unavailable. Clear filters to see all transactions.</AppText>
+        {missingOptions ? <AppText variant="muted">Selected filters unavailable. Clear filters to see all transactions.</AppText>
           : <AppText variant="muted">Searching…</AppText>}
       </>}
       <AppText variant="sectionTitle" accessibilityRole="header">Upcoming and recurring</AppText>
@@ -132,4 +129,73 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
       <ListRow icon="filters" title="Manage category rules" href="/category-rules" />
     </Screen>
   );
+}
+
+type Options = { value: string; label: string }[];
+
+function FilterSheet({ initial, search, budgetOnly, accounts, categories, apply, cancel, children }: {
+  initial: ActivityFilters; search: string; budgetOnly: boolean; accounts: Options; categories: Options;
+  apply: (draft: ActivityFilters, search: string, budget: boolean) => void; cancel: () => void; children: ReactNode;
+}) {
+  const { styles, colors } = useTheme();
+  const [draft, setDraft] = useState(initial);
+  const [text, setText] = useState(search);
+  const [budget, setBudget] = useState(budgetOnly);
+  const [expanded, expand] = useState<'account' | 'category'>();
+  function update(patch: Partial<ActivityFilters>) {
+    setDraft(current => ({ ...current, ...patch }));
+  }
+  const valid = validDates(draft);
+  return <SafeAreaProvider style={{ backgroundColor: colors.background }}>
+    <SafeAreaView style={styles.screen} accessibilityViewIsModal onAccessibilityEscape={cancel}>
+      <ScrollView contentContainerStyle={[styles.content, styles.detailContent]} keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
+        <View style={styles.brandedHeading}>
+          <BackButton label="Cancel filters" onPress={cancel} />
+          <AppText accessibilityRole="header" variant="title">Filters</AppText>
+        </View>
+        <Input accessibilityLabel="Filter by merchant" value={text} onChangeText={setText} maxLength={160}
+          autoCorrect={false} autoCapitalize="none" placeholder="Search merchants" />
+        <FeedSelector filters={draft} onReview={review => update({ review })} />
+        {children}
+        <View>
+          {(['account', 'category'] as const).map(key => {
+            const options = key === 'account' ? accounts : categories;
+            const title = key === 'account' ? 'Account' : 'Category';
+            const all = key === 'account' ? 'All accounts' : 'All categories';
+            const selected = draft[key] ? options.find(o => o.value === draft[key])?.label ?? 'Unavailable' : all;
+            return <View key={key}>
+              <ListRow icon={key === 'account' ? 'accounts' : 'budget'} title={title} value={selected}
+                divider expanded={expanded === key} onPress={() => expand(expanded === key ? undefined : key)} />
+              {expanded === key && <ChoiceList label={'Choose ' + key} selected={draft[key]}
+                options={[{ value: '', label: all }, ...options]} onSelect={value => {
+                  update({ [key]: value });
+                  expand(undefined);
+                }} />}
+            </View>;
+          })}
+        </View>
+        <View style={styles.metrics}>
+          {(['from', 'to'] as const).map(key => {
+            const label = key === 'from' ? 'From' : 'Through';
+            return <View key={key} style={[styles.metric, { minWidth: 156, maxWidth: '100%' }]}>
+              <Text style={styles.inputLabel}>{label}</Text>
+              <Input accessibilityLabel={label + ' date'} autoCapitalize="none" maxLength={10} placeholder="YYYY-MM-DD"
+                value={draft[key]} onChangeText={value => update({ [key]: value })} />
+            </View>;
+          })}
+        </View>
+        {!valid && <Text accessibilityRole="alert" style={styles.error}>Enter valid dates in YYYY-MM-DD order, with the start before or on the end.</Text>}
+        <ChoiceList label="Status" options={statusOptions} selected={draft.status}
+          onSelect={status => update({ status: status as ActivityFilters['status'] })} />
+        <ChoiceList label="Transfers" options={transferOptions} selected={draft.transfers}
+          onSelect={transfers => update({ transfers: transfers as ActivityFilters['transfers'] })} />
+        <ChoiceList label="Scope" selected={budget ? 'budget' : 'all'}
+          options={[{ value: 'all', label: 'All transactions' }, { value: 'budget', label: 'Budget spending' }]}
+          onSelect={value => setBudget(value === 'budget')} />
+        <Action label="Show transactions" emphasis disabled={!valid} onPress={() => apply(draft, text, budget)} />
+        <Action label="Clear all" onPress={() => { setDraft(allActivity); setText(''); setBudget(false); expand(undefined); }} />
+      </ScrollView>
+    </SafeAreaView>
+  </SafeAreaProvider>;
 }

@@ -1,6 +1,6 @@
 import { formatBalance } from '../../repositories/connected-accounts';
 import type { Entry } from '../../repositories/ledger';
-import { Row } from '../../components/ui';
+import { categoryIcon, ListRow } from '../../components/ListRow';
 
 export function flowLabel(entry: Entry) {
   if (entry.cashflow_source === 'card_payment') return 'Card payment';
@@ -10,10 +10,25 @@ export function flowLabel(entry: Entry) {
   return entry.flow.charAt(0).toUpperCase() + entry.flow.slice(1);
 }
 
-export function EntryRow({ entry }: { entry: Entry }) {
-  const badge = [entry.pending && 'Pending', entry.excluded_from_budget && 'Excluded', entry.review && 'Review'].filter(Boolean).join(' · ');
-  return <Row title={entry.merchant} subtitle={[entry.date, entry.account, flowLabel(entry),
-    entry.category !== 'Uncategorized' && entry.category].filter(Boolean).join(' · ')}
-    badge={badge || undefined} value={formatBalance(entry.amount, entry.currency)}
+export function entryIcon(entry: Entry) {
+  return entry.flow === 'transfer' ? 'activity' : entry.flow === 'income' ? 'income'
+    : entry.flow === 'investment' ? 'budget' : categoryIcon(entry.category);
+}
+
+export function signedAmount(entry: Entry) {
+  return (BigInt(entry.amount) > 0n ? '+' : '') + formatBalance(entry.amount, entry.currency);
+}
+
+export function EntryRow({ entry, divider = false, preview = true }: { entry: Entry; divider?: boolean; preview?: boolean }) {
+  const flow = flowLabel(entry);
+  const category = entry.category || 'Uncategorized';
+  const status = [entry.pending && 'Pending', entry.excluded_from_budget && 'Excluded', entry.review && 'Review']
+    .filter(Boolean).join(' · ');
+  const subtitle = [flow !== 'Expense' && flow, category !== flow && category, entry.account].filter(Boolean).join(' · ');
+  const positive = BigInt(entry.amount) > 0n;
+  const value = signedAmount(entry);
+  return <ListRow icon={entryIcon(entry)} title={entry.merchant} divider={divider} value={value} positive={positive}
+    subtitle={preview ? subtitle + ' · ' + entry.date : subtitle} status={status}
+    label={[entry.merchant, entry.date, subtitle, !entry.pending && 'Posted', status, value].filter(Boolean).join(', ')}
     href={{ pathname: '/connected-transaction/[id]', params: { id: entry.id } }} />;
 }
