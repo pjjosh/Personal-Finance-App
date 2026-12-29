@@ -36,7 +36,7 @@ export function BudgetCategoryScreen() {
       <Card><CategoryTotals line={result.line} currency={result.currency} /></Card>
       <Section title="Contributing transactions">
         {!result.rows.length && <Text style={styles.muted}>No contributing transactions on this page.</Text>}
-        {result.rows.slice(0, pageSize).map((entry) => <EntryRow key={entry.id} entry={entry} />)}
+        {result.rows.slice(0, pageSize).map((entry) => <EntryRow key={entry.portion_id ?? entry.id} entry={entry} />)}
         {result.rows.length > pageSize && <Action label="Older transactions" onPress={() => setPage(page + 1)} />}
       </Section>
     </>}

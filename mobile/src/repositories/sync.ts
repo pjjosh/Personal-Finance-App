@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { paymentFields } from './reimbursements';
 import { supabase } from '../lib/supabase';
 import { type ConnectionMode, provider } from './connected-accounts';
 
@@ -24,6 +25,7 @@ export async function getDiagnostics(mode: ConnectionMode, signal: AbortSignal) 
 }
 
 const entry = z.object({
+  ...paymentFields,
   id: z.string(), account: z.string(), account_id: z.string(), date: z.iso.date(),
   amount: z.string().regex(/^-?\d+$/), currency: z.string(), pending: z.boolean(),
   excluded_from_budget: z.boolean(), merchant: z.string(), original_merchant: nullable, override: nullable,

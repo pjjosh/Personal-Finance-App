@@ -8,11 +8,23 @@ import { spacing, typography } from '../../theme/styles';
 import { AppText, Amount, Card, Metric, Progress } from '../../components/ui';
 import { labelMonth, rateLabel } from './model';
 
+function Breakdown({ line, currency }: { line: BudgetCategory | BudgetMonth; currency: string }) {
+  const money = (value: string) => formatBalance(value, currency);
+  if (!line.gross || !line.refunds || !line.offsets || (line.offsets === '0' && line.refunds === '0')) return null;
+  return <AppText variant="muted">{money(line.gross)} charged · {money(line.refunds)} refunded · {money(line.offsets)} reimbursed</AppText>;
+}
+
 export function MonthlyMetrics({ report, showAllocation = false }: { report: BudgetMonth; showAllocation?: boolean }) {
   const { styles, colors } = useTheme();
   const money = (amount: string) => formatBalance(amount, report.currency);
+  const detail = <>
+    <Breakdown line={report} currency={report.currency} />
+    {!!report.unresolvedCount && <ListRow icon="activity" title="Review payments"
+      href={{ pathname: '/transactions', params: { review: '1' } }}
+      subtitle={money(report.unresolved ?? '0') + ' unassigned this month. Totals include classified activity only.'} />}
+  </>;
   if (!showAllocation) {
-    return <View style={[styles.metrics, { gap: spacing.sm }]}>
+    return <><View style={[styles.metrics, { gap: spacing.sm }]}>
       {([['Income', report.income], ['Spending', report.posted], ['Net cash flow', report.saved]] as const)
         .map(([label, amount]) => <View key={label} style={[styles.card, {
           flexGrow: 1, minWidth: '30%', maxWidth: '100%', padding: spacing.sm, gap: spacing.xs,
@@ -21,7 +33,7 @@ export function MonthlyMetrics({ report, showAllocation = false }: { report: Bud
           <Text style={[styles.metricValue, { fontSize: 18 }, label === 'Net cash flow' &&
             { color: amount.startsWith('-') ? colors.negative : colors.primary }]}>{money(amount)}</Text>
         </View>)}
-    </View>;
+    </View>{detail}</>;
   }
   return <Card>
     <View style={styles.metrics}>
@@ -32,6 +44,7 @@ export function MonthlyMetrics({ report, showAllocation = false }: { report: Bud
       <Metric label="Pending spending" value={money(report.pending)} />
       <Metric label="Unallocated budget" value={money(report.unallocated)} />
     </View>
+    {detail}
     {report.rate === null && <AppText variant="muted">Savings rate needs positive posted income.</AppText>}
   </Card>;
 }
@@ -103,6 +116,7 @@ export function CategoryTotals({ line, currency }: { line: BudgetCategory; curre
     </Amount>
     {line.target !== null && <AppText>{money(committed)} committed of {money(line.target)} allocated</AppText>}
     {line.progress !== null && <Progress label={line.name + ' committed'} basisPoints={Number(line.progress)} over={over} />}
+    <Breakdown line={line} currency={currency} />
     <AppText variant="muted">{money(line.posted)} posted · {money(line.pending)} pending</AppText>
     <AppText variant="muted">{line.target === null ? 'No target' : line.progress === null ? 'Zero allocation' : rateLabel(line.progress) + ' used'}</AppText>
   </>;

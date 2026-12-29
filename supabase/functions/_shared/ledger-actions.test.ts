@@ -45,6 +45,8 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
         path,
         body.p_action === "save_rule"
           ? "/rest/v1/rpc/edit_category_rule"
+          : ["allocate", "reject_reimbursement"].includes(body.p_action)
+          ? "/rest/v1/rpc/edit_reimbursements"
           : "/rest/v1/rpc/edit_connected_transaction",
       );
       equal(body.p_user, owner);
@@ -82,11 +84,46 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
       })).status,
       200,
     );
+    const target = { expense: owner, version: edit.version };
+    const part = { ...target, kind: "linked_expense", amount: "4000" };
+    const allocate = (lines: unknown[], currency = "USD") =>
+      send({ ...edit, action: "allocate", data: { currency, lines } });
+    for (
+      const amount of [0, 1, "-1", "0", "1.5", "1e4", "9223372036854775808"]
+    ) {
+      equal((await allocate([{ ...part, amount }])).status, 400);
+    }
+    for (
+      const line of [{ ...part, category: owner }, { ...part, version: "" }, {
+        ...part,
+        kind: "income",
+      }, null]
+    ) {
+      equal((await allocate([line])).status, 400);
+    }
+    equal((await allocate(Array(51).fill(part))).status, 400);
+    equal((await allocate([part], "usd")).status, 400);
+    equal(
+      (await allocate([
+        part,
+        { kind: "category_only", category: owner, amount: "1" },
+        { kind: "income", amount: "2" },
+        { kind: "adjustment", amount: "3" },
+      ])).status,
+      200,
+    );
+    equal((await allocate([])).status, 200);
+    equal(
+      (await send({ ...edit, action: "reject_reimbursement", data: target }))
+        .status,
+      200,
+    );
     saved = false;
+    equal((await allocate([part])).status, 409);
     equal((await send(edit)).status, 409);
     Deno.env.set("PLAID_ENV", "production");
     equal((await send({ ...edit, mode: "production" })).status, 403);
-    equal(calls, 3);
+    equal(calls, 7);
   } finally {
     globalThis.fetch = fetch;
     for (const [key, value] of original) {

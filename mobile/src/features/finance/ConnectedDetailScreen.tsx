@@ -10,6 +10,7 @@ import { useConnectedData } from '../connect/use-connected-data';
 import { TransactionRecurring } from '../recurring/RecurringEditor';
 import { IconTile, ListRow } from '../../components/ListRow';
 import { dateLabel } from '../net-worth/model';
+import { ReimbursementEditor } from './ReimbursementEditor';
 import { EntryRow, entryIcon, flowLabel, signedAmount } from './EntryRow';
 import { CacheNotice, Action, Amount, Card, ChoiceList, LoadingState, LinkText, Screen, Section, Input, Toggle } from '../../components/ui';
 
@@ -75,6 +76,7 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
   const [excluded, setExcluded] = useState(entry.excluded_from_budget);
   const dirty = excluded !== entry.excluded_from_budget || category !== initialCategory || flow !== initialFlow ||
     merchant !== (entry.override ?? '') || note !== (entry.note ?? '');
+  const [assigning, setAssigning] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -122,13 +124,21 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
         href={{ pathname: '/category-rules', params: { source: entry.id } }} />}
     </View>
   </>;
+  const allocation = <ReimbursementEditor key="payment" entry={entry} options={options} mode={mode} reload={reload}
+    readOnly={readOnly || busy} possibleTransfer={related.length > 0} editing={assigning} setEditing={setAssigning} />;
+  if (assigning) return <>
+    {allocation}
+    {readOnly && <Text style={styles.muted}>Read only · Reconnect to continue editing.</Text>}
+  </>;
   // The draft survives temporary read-only states for this entry version.
   if (readOnly) return <>
     <Text style={styles.muted}>Read only · Refresh online to edit this transaction.</Text>
     {dirty && <Text style={styles.muted}>You have unsaved changes. Stay on this page to keep your draft.</Text>}
+    {allocation}
     {summary}
   </>;
   return <>
+    {!editing && allocation}
     {!editing && summary}
     {failed && <>
       <Text accessibilityRole="alert" style={styles.error}>Could not save. Retry or refresh to check for changes.</Text>
@@ -156,6 +166,8 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
         <ChoiceList disabled={busy} label="Category" selected={category} onSelect={setCategory}
           options={[{ value: '', label: 'Automatic' }, ...options]} />
         {!entry.transfer_group_id && <ChoiceList disabled={busy} label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
+        {!!entry.portions?.length && (flow !== initialFlow || excluded) &&
+          <Text style={styles.muted}>Changing treatment or excluding this entry can suspend linked reimbursements.</Text>}
         <Text style={styles.inputLabel}>Exclude from budget and savings</Text>
         <Toggle accessibilityLabel="Exclude from budget and savings" value={excluded} onValueChange={setExcluded} disabled={busy} />
         <Text style={styles.inputLabel}>Merchant override</Text>

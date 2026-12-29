@@ -68,7 +68,7 @@ export function ActivityResults({ filters = allActivity, preview = false, onRevi
     {page > 0 && <Action label="Newer transactions" onPress={() => setPage(page - 1)} />}
     {rows?.length === 0 && !failed && <EmptyState>{empty}</EmptyState>}
     {!!rows?.length && <View>
-      {rows.map((entry, index) => <View key={entry.id}>
+      {rows.map((entry, index) => <View key={entry.portion_id ?? entry.id}>
         {!preview && entry.date !== rows[index - 1]?.date &&
           <Text accessibilityRole="header" style={{ fontWeight: '600', color: colors.textMuted,
             fontSize: typography.support, marginTop: index ? spacing.lg : spacing.xs, marginBottom: spacing.xs }}>

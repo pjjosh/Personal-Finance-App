@@ -28,13 +28,13 @@ const transferOptions = [
 ];
 
 export function TransactionsScreen() {
-  const { account } = useLocalSearchParams<{ account?: string }>();
+  const { account, review } = useLocalSearchParams<{ account?: string; review?: string }>();
   const { linkRevision } = useFinance();
   const initialAccount = typeof account === 'string' ? account : '';
-  return <TransactionFeed key={JSON.stringify([initialAccount, linkRevision])} initialAccount={initialAccount} />;
+  return <TransactionFeed key={JSON.stringify([initialAccount, review, linkRevision])} initialAccount={initialAccount} initialReview={review === '1'} />;
 }
 
-function TransactionFeed({ initialAccount }: { initialAccount: string }) {
+function TransactionFeed({ initialAccount, initialReview }: { initialAccount: string; initialReview: boolean }) {
   const { styles, colors } = useTheme();
   const accounts = useConnectedData(['accounts'], getConnectedAccounts);
   // The month report includes the owner's full category list and reporting currency.
@@ -44,7 +44,7 @@ function TransactionFeed({ initialAccount }: { initialAccount: string }) {
   const [search, setSearch] = useState('');
   const [merchant, setMerchant] = useState('');
   const [budgetOnly, setBudgetOnly] = useState(false);
-  const [filters, setFilters] = useState({ ...allActivity, account: initialAccount });
+  const [filters, setFilters] = useState({ ...allActivity, account: initialAccount, review: initialReview });
   const { account, category, status, transfers, from, to, review } = filters;
   const accountOptions = accounts.data?.map(a => ({ value: a.id, label: a.name })) ?? [];
   const categoryOptions = budget.data?.categories.map(c => ({ value: c.id, label: c.name })) ?? [];

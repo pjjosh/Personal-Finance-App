@@ -91,6 +91,12 @@ select ok(edit_connected_transaction(o.user_id,'plaid',o.id,o.updated_at,'reject
 from transactions o, transactions i where o.provider_transaction_id='ambiguous' and i.provider_transaction_id='one';
 select ok(edit_connected_transaction(user_id,'plaid',id,updated_at,'edit','{"flow":"auto","note":"Review after posting"}'),
   'Edit pending receipt') from transactions where provider_transaction_id='pending';
+select ok(edit_reimbursements(r.user_id,r.provider,r.id,r.updated_at,'allocate',jsonb_build_object(
+  'currency','USD','lines',jsonb_build_array(jsonb_build_object('kind','linked_expense','expense',e.id,
+  'version',e.updated_at,'amount','123')))),'Allocate a real sync fixture after transfer reconciliation')
+from transactions r,transactions e where r.provider_transaction_id='receipt' and e.provider_transaction_id='external';
+select ok(not exists(select from reimbursable_receipts r join transactions t using(id)
+  where t.provider_transaction_id in ('funded','pending','two')),'Transfer, pending and competing wallet legs are ineligible');
 select queue_plaid_webhook('wallet','production');
 select queue_plaid_webhook('wallet','production');
 select private.dispatch_transaction_sync(:'worker','production');
@@ -109,6 +115,8 @@ select is((select count(*) from transactions where cashflow_type='transfer' and 
   'Replay preserves confirmed pair');
 select ok((select cashflow_type='expense' and note='Dinner' from transactions where provider_transaction_id='external'),
   'Replay preserves expense decision');
+select is((select offset_minor from connected_ledger l join transactions t using(id)
+ where t.provider_transaction_id='receipt'),'123','Duplicate delivery retains exactly one recovery');
 select private.queue_chase_sync(:'owner_id');
 select ok((select sync_requested is null from private.plaid_items where id=:'item'),'Chase retry cannot enqueue Venmo');
 select ok((select transactions_cursor='keep' and access_token_ciphertext='v1.bank' from private.plaid_items

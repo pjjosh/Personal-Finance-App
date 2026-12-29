@@ -9,7 +9,7 @@ export type Range = typeof ranges[number];
 const amount = z.string().regex(/^-?\d+$/);
 const change = z.object({ id: z.uuid(), name: z.string(), previous: amount, latest: amount });
 const report = z.object({
-  today: z.iso.date(),
+  today: z.iso.date(), offsets: amount.optional(), unresolvedCount: z.number().int().nonnegative().optional(),
   currency: z.string().regex(/^[A-Z]{3}$/),
   months: z.array(z.object({
     month: z.iso.date(),

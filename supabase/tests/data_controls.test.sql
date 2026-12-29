@@ -66,6 +66,13 @@ begin
   assert not exists(select from private.export_rows where export_id=job and
     (data::text like '%private-id%' or data::text like '%fake-encrypted%' or data::text like '%test-item%'));
 
+  insert into transactions(user_id,account_id,provider,provider_transaction_id,transaction_date,amount_minor,
+    cashflow_type,cashflow_source,payment_channel)
+    values(owner_id,acct,'plaid_sandbox','receipt','2021-01-01',9007199254740993,'adjustment','zelle_review','zelle');
+  assert (select edit_reimbursements(owner_id,provider,id,updated_at,'allocate',
+    '{"currency":"USD","lines":[{"kind":"income","amount":"9007199254740993"}]}')
+    from transactions where provider_transaction_id='receipt');
+  assert (select income_minor=9007199254740993 from monthly_summaries where user_id=owner_id and month='2021-01-01');
   assert finance_delete(owner_id,'sandbox',sid,'preview')->>'state'='reauth';
   update auth.sessions set created_at=now() where id=sid;
   assert finance_delete(other_id,'sandbox',sid,'preview')->>'state'='reauth';
@@ -86,6 +93,8 @@ begin
   exception when raise_exception then
     if sqlerrm <> 'Connection unavailable' then raise; end if;
   end;
+  assert not (select edit_reimbursements(owner_id,provider,id,updated_at,'allocate','{"currency":"USD","lines":[]}')
+    from transactions where provider_transaction_id='receipt');
   assert not edit_budget(owner_id,'plaid_sandbox','2026-12-01','USD',null,'save','[]');
   perform public.queue_plaid_webhook('test-item','sandbox');
   perform private.reconcile_items();
@@ -100,6 +109,7 @@ begin
   assert finance_delete(owner_id,'sandbox',sid,'confirm',req) is null;
   assert not exists(select from private.plaid_items where id=item);
   assert not exists(select from private.export_rows where export_id=job);
+  assert not exists(select from reimbursement_allocations where user_id=owner_id);
   assert not exists(select from transactions where user_id=owner_id);
   assert not exists(select from monthly_summaries where user_id=owner_id);
   assert not exists(select from balance_snapshots where account_id=acct);

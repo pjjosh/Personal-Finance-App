@@ -3,6 +3,16 @@ import type { Entry } from '../../repositories/ledger';
 import { categoryIcon, ListRow } from '../../components/ListRow';
 
 export function flowLabel(entry: Entry) {
+  if (entry.portion_kind === 'linked_expense') return 'Reimbursement';
+  if (entry.portion_kind === 'category_only') return 'Unlinked reimbursement';
+  if (entry.cashflow_source === 'payment_reversal') return 'Check reversal';
+  if (entry.cashflow_source === 'zelle_conflict') return 'Check Zelle payment';
+  if (entry.cashflow_source === 'wallet_review' || entry.cashflow_source === 'zelle_review') {
+    const channel = entry.cashflow_source === 'wallet_review' ? 'Venmo' : 'Zelle';
+    if (entry.offset_minor && entry.offset_minor !== '0') return channel + ' · Reimbursement';
+    if (entry.portions?.some(p => p.status === 'confirmed')) return channel + ' · Assigned';
+    return channel + (entry.amount.startsWith('-') ? ' sent' : ' received');
+  }
   if (entry.cashflow_source === 'card_payment') return 'Card payment';
   if (entry.flow === 'expense' && !entry.amount.startsWith('-') && entry.amount !== '0') return 'Refund';
   if (entry.flow === 'transfer') return 'Transfer';

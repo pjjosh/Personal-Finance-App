@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import tokens from '../src/theme/tokens.json';
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import { getExpenseOptions } from '../src/repositories/reimbursements';
 import { getDiagnostics } from '../src/repositories/sync';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { act, fireEvent, userEvent } from '@testing-library/react-native';
@@ -29,6 +30,7 @@ jest.mock('expo-screen-capture', () => ({
   enableAppSwitcherProtectionAsync: async () => {}, disableAppSwitcherProtectionAsync: async () => {},
 }));
 jest.mock('../src/repositories/data-actions', () => ({ previewDeletion: jest.fn(), deleteData: jest.fn() }));
+jest.mock('../src/repositories/reimbursements', () => ({ getExpenseOptions: jest.fn() }));
 jest.mock('../src/repositories/sync', () => ({ getDiagnostics: jest.fn(async () => []) }));
 jest.mock('../src/repositories/insights', () => ({
   ...jest.requireActual('../src/repositories/insights'), getInsights: jest.fn(),
@@ -1118,4 +1120,72 @@ test('canceling cache removal leaves local and server data alone', async () => {
   } finally {
     clear.mockRestore();
   }
+});
+
+test.each(['zelle', 'venmo'])('%s uses shared manual assignment and keeps an exact draft on conflict', async channel => {
+  const entry = { ...connected, pending: false, flow: 'adjustment', amount: '4000', unresolved_minor: '4000',
+    payment_channel: channel, review: true, cashflow_source: channel === 'zelle' ? 'zelle_review' : 'wallet_review' };
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [], options });
+  jest.mocked(getExpenseOptions).mockResolvedValueOnce([]).mockResolvedValue([{
+    id: 'dinner', version: 'before', merchant: 'Group dinner', date: '2026-09-02', category: 'Dining',
+    amount: '16000', capacity: '8000', score: 0, reasons: [], ambiguous: false,
+  }]);
+  jest.mocked(saveLedger).mockRejectedValueOnce(new Error('stale'));
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.press(await screen.findByText('Assign payment'));
+  expect(await screen.findByText(/No more eligible expenses/)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Search expenses'), 'dinner');
+  await fireEvent.press(screen.getByText('Search full history'));
+  await fireEvent.press(await screen.findByText('Add expense'));
+  await fireEvent.changeText(screen.getByLabelText('Amount 1'), '25.01');
+  await fireEvent.press(screen.getByText('Add unlinked reimbursement'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Dining' }));
+  await fireEvent.changeText(screen.getByLabelText('Amount 2'), '10');
+  expect(screen.getByText('$4.99 left for review')).toBeVisible();
+  await fireEvent.press(screen.getByText('Confirm allocation'));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'allocate', entry, { currency: 'USD', lines: [
+    { kind: 'linked_expense', amount: '2501', expense: 'dinner', version: 'before' },
+    { kind: 'category_only', amount: '1000', category: 'dining' },
+  ] });
+  expect(screen.getByDisplayValue('25.01')).toBeVisible();
+  await fireEvent.press(screen.getByText('Undo draft changes'));
+  expect(screen.queryByLabelText('Amount 1')).toBeNull();
+  await fireEvent.press(screen.getByText('Review later'));
+  expect(await screen.findByText('Assign payment')).toBeVisible();
+});
+
+test('a tied suggestion remains a draft until confirmed, then opens the linked charge', async () => {
+  const entry = { ...connected, pending: false, flow: 'adjustment', amount: '4000', unresolved_minor: '4000',
+    payment_channel: 'zelle', review: true, cashflow_source: 'zelle_review' };
+  const part = { id: 'split', kind: 'linked_expense' as const, status: 'confirmed' as const, reason: null,
+    amount: '4000', currency: 'USD', receipt: entry.id, expense: 'charge', category: 'dining', categoryName: 'Dining',
+    otherVersion: 'later', otherLabel: 'Group dinner', otherDate: '2026-12-18' };
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [], options });
+  jest.mocked(getExpenseOptions).mockResolvedValue([{
+    id: 'charge', version: 'before', merchant: 'Group dinner', date: '2026-12-18', category: 'Dining',
+    amount: '16000', capacity: '8000', score: 49, reasons: ['Possible equal share'], ambiguous: true,
+  }]);
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.press(await screen.findByText('Assign payment'));
+  expect(await screen.findByText(/Tied score.*Possible equal share/)).toBeVisible();
+  await fireEvent.press(screen.getByText('Add expense'));
+  expect(saveLedger).not.toHaveBeenCalled();
+  jest.mocked(getDetail).mockImplementation(async (_mode, _signal, id) => ({
+    related: [], options,
+    entry: id === 'charge' ? { ...connected, id, merchant: 'Group dinner', amount: '-16000', pending: false,
+      recovered_minor: '4000', portions: [{ ...part, otherLabel: 'Payment', otherDate: entry.date }] } :
+      { ...entry, updated_at: 'later', portions: [part], offset_minor: '4000', unresolved_minor: '0', review: false },
+  }));
+  await fireEvent.press(screen.getByText('Confirm allocation'));
+  expect(await screen.findByText('$0.00 unassigned')).toBeVisible();
+  expect(saveLedger).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByText('Group dinner'));
+  expect(await screen.findByText('$40.00 recovered · $120.00 personal cost')).toBeVisible();
+  expect(screen).toHavePathname('/connected-transaction/charge');
+  await fireEvent.press(screen.getByText('Payment'));
+  expect(await screen.findByText('Edit allocation')).toBeVisible();
 });

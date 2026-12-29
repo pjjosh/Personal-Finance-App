@@ -8,9 +8,11 @@
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider experiments except for [Iteration 14 Venmo](docs/venmo.md), which uses local mocks and one separately approved real Production connection. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
 
-## Iteration 14 Venmo
+## Iteration 14 Venmo and Zelle
 
-The [one-time connection and first import](docs/venmo.md) are complete. Keep new linking disabled. Use **Accounts** for the observed wallet balance and **Activity → Needs review** to inspect payments. Wallet activity starts unclassified for budgeting. Confirm a transfer only when both entries describe the same movement. Reimbursement allocation is planned separately. For login repair use `node scripts/link.mjs reauth --hosted` and select Venmo.
+The [one-time connection and first import](docs/venmo.md) are complete. Keep new linking disabled. Use **Accounts** for the observed wallet balance and **Activity → Needs review** to inspect payments. Wallet activity starts unclassified for budgeting. Confirm a transfer only when both entries describe the same movement. For login repair use `node scripts/link.mjs reauth --hosted` and select Venmo.
+
+The [shared reimbursement workflow](docs/venmo.md#shared-venmo-and-zelle-rollout) is deployed and historical tagging is complete. Chase supplies Zelle through its existing bank feed. No additional connection is needed. In **Activity → Needs review**, open a posted incoming Venmo or Zelle payment and choose **Assign payment** to split it across expenses or categories. Review possible transfers first. Use **Edit transaction** for an outgoing shared expense, genuine income or an internal transfer. Unassigned amounts stay in review.
 
 ## Iteration 13.4 iPhone update
 

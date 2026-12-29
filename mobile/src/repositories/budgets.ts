@@ -6,7 +6,8 @@ export const sections = ['Fixed', 'Flexible', 'Goals'] as const;
 export type BudgetSection = typeof sections[number];
 export type Allocation = { category: string; section: BudgetSection; target: string };
 
-export type BudgetCategory = {
+type Breakdown = { gross?: string; refunds?: string; offsets?: string };
+export type BudgetCategory = Breakdown & {
   id: string;
   name: string;
   key: string;
@@ -19,7 +20,9 @@ export type BudgetCategory = {
   entries: number;
 };
 
-export type BudgetMonth = {
+export type BudgetMonth = Breakdown & {
+  unresolvedCount?: number;
+  unresolved?: string;
   month: string;
   currency: string;
   version: string | null;
@@ -50,7 +53,7 @@ export async function getBudgetActivity(mode: ConnectionMode, signal: AbortSigna
   const { data, error } = await supabase.from('budget_entries').select('*')
     .eq('provider', provider(mode)).eq('currency', currency).eq('flow', 'expense')
     .eq('budget_category_id', category).gte('date', month).lt('date', nextMonth)
-    .order('date', { ascending: false }).order('id', { ascending: false })
+    .order('date', { ascending: false }).order('id', { ascending: false }).order('portion_id')
     .range(page * pageSize, (page + 1) * pageSize).abortSignal(signal)
     .overrideTypes<Entry[], { merge: false }>();
   if (error) throw error;

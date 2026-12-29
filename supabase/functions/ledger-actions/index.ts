@@ -12,8 +12,37 @@ function validVersion(v: unknown) {
     Number.isFinite(Date.parse(v));
 }
 
+function validLine(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const line = value as JsonObject;
+  if (
+    typeof line.amount !== "string" ||
+    !/^[1-9][0-9]{0,18}$/.test(line.amount) ||
+    BigInt(line.amount) > 9223372036854775807n
+  ) return false;
+  const fields = Object.keys(line).length;
+  switch (line.kind) {
+    case "linked_expense":
+      return fields === 4 && isUuid(line.expense) && validVersion(line.version);
+    case "category_only":
+      return fields === 3 && isUuid(line.category);
+    case "income":
+    case "adjustment":
+      return fields === 2;
+    default:
+      return false;
+  }
+}
+
 function validData(action: string, data: JsonObject) {
   switch (action) {
+    case "allocate":
+      return typeof data.currency === "string" &&
+        /^[A-Z]{3}$/.test(data.currency) &&
+        Array.isArray(data.lines) && data.lines.length <= 50 &&
+        data.lines.every(validLine);
+    case "reject_reimbursement":
+      return isUuid(data.expense) && validVersion(data.version);
     case "save_rule":
       return isUuid(data.category) && typeof data.active === "boolean" &&
         typeof data.priority === "number" && Number.isInteger(data.priority) &&
@@ -26,7 +55,9 @@ function validData(action: string, data: JsonObject) {
             data.account === null && typeof data.term === "string" &&
             data.term.trim().length > 0 && data.term.length <= 160);
     case "edit":
-      if ("excluded" in data && typeof data.excluded !== "boolean") return false;
+      if ("excluded" in data && typeof data.excluded !== "boolean") {
+        return false;
+      }
       return (data.category === null || isUuid(data.category)) &&
         typeof data.merchant === "string" && data.merchant.length <= 160 &&
         typeof data.note === "string" && data.note.length <= 2000 &&
@@ -59,7 +90,11 @@ export const handler = serve(async (request) => {
   }
   const rule = action === "save_rule" || action === "delete_rule";
   const saved = await rpc(
-    rule ? "edit_category_rule" : "edit_connected_transaction",
+    rule
+      ? "edit_category_rule"
+      : action === "allocate" || action === "reject_reimbursement"
+      ? "edit_reimbursements"
+      : "edit_connected_transaction",
     {
       p_user: user,
       p_provider: mode === "production" ? "plaid" : "plaid_sandbox",

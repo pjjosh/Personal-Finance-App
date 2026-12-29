@@ -1,7 +1,7 @@
 import { activityRequest, matchesActivity } from '../../repositories/activity';
 import type { BudgetMonth } from '../../repositories/budgets';
 import type { ConnectedAccount, ConnectionMode } from '../../repositories/connected-accounts';
-import { pageSize } from '../../repositories/ledger';
+import { type Entry, pageSize } from '../../repositories/ledger';
 import type { Recent } from '../../repositories/sync';
 import type { DiskCache, Key, Snapshot } from './storage';
 
@@ -14,6 +14,20 @@ export function profileDate(timeZone: string, date = new Date()) {
   return [year, month, day].join('-');
 }
 
+// Match budget_entries for the cached expense drill-down. Keep the bank
+// movement intact for ordinary Activity and detail pages.
+function expenseRows(rows: Entry[]): Entry[] {
+  return rows.flatMap(row => {
+    if (row.flow === 'expense') return [row];
+    if (row.flow !== 'adjustment' || row.pending || row.excluded_from_budget) return [];
+    return (row.portions ?? []).filter(p => p.receipt === row.id && p.status === 'confirmed' &&
+      (p.kind === 'linked_expense' || p.kind === 'category_only'))
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(p => ({ ...row, flow: 'expense', amount: p.amount, portion_id: p.id, portion_kind: p.kind,
+        expense_id: p.expense, category_id: p.category, category: p.categoryName }));
+  });
+}
+
 export function recentPage(recent: Recent, key: Key, report?: BudgetMonth) {
   const [kind, first, second, third] = key;
   const rows = recent.rows.slice(0, 5000);
@@ -24,14 +38,14 @@ export function recentPage(recent: Recent, key: Key, report?: BudgetMonth) {
   if (kind === 'activity') {
     const request = activityRequest(key);
     const offset = request.page * pageSize;
-    const matches = rows.filter(row => matchesActivity(row, request));
+    const matches = (request.budgetCurrency ? expenseRows(rows) : rows).filter(row => matchesActivity(row, request));
     return { rows: matches.slice(offset, offset + pageSize), count: matches.length };
   }
   if (kind === 'category' && report && report.month === second) {
     const line = report.categories.find(c => c.id === first);
     if (!line) return;
     const offset = Number(third) * pageSize;
-    const matches = rows.filter(row => row.date.slice(0, 7) === report.month.slice(0, 7) &&
+    const matches = expenseRows(rows).filter(row => row.date.slice(0, 7) === report.month.slice(0, 7) &&
       row.currency === report.currency && row.flow === 'expense' && !row.excluded_from_budget &&
       (row.category_id ? row.category_id === first : line.key === 'uncategorized'));
     return { line, page: third, month: second, currency: report.currency,

@@ -36,6 +36,12 @@ export function InsightsScreen() {
       <Action label="Retry" onPress={reload} />
     </Card>}
     {!data && !failed && <LoadingState label="Loading insights…" />}
+    {data?.offsets && data.offsets !== '0' && <Text style={styles.muted}>
+      Spending includes {formatBalance(data.offsets, data.currency)} in reimbursements this period.
+    </Text>}
+    {!!data?.unresolvedCount && <ListRow icon="activity" title="Review payments"
+      subtitle={data.unresolvedCount + ' with unassigned amounts this period. Totals include classified activity only.'}
+      href={{ pathname: '/transactions', params: { review: '1' } }} />}
     {data && !hasHistory && <Card>
       <Text style={styles.body}>No posted income or spending in this period.</Text>
     </Card>}

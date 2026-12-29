@@ -1,3 +1,4 @@
+import type { Portion } from './reimbursements';
 import { supabase } from '../lib/supabase';
 import { type ActivityKey, activityRequest, validDates } from './activity';
 import { type ConnectionMode, getConnectedAccounts, provider } from './connected-accounts';
@@ -25,6 +26,14 @@ export type Entry = {
   transfer_conflict: boolean;
   updated_at: string;
   review: boolean;
+  payment_channel?: string | null;
+  portions?: Portion[];
+  unresolved_minor?: string;
+  offset_minor?: string;
+  recovered_minor?: string;
+  portion_id?: string | null;
+  portion_kind?: string | null;
+  expense_id?: string | null;
 };
 
 export const ruleKinds = {
@@ -75,7 +84,9 @@ export async function getActivity(mode: ConnectionMode, signal: AbortSignal, key
   if (transfers === 'exclude') query = query.neq('flow', 'transfer');
   if (from) query = query.gte('date', from);
   if (to) query = query.lte('date', to);
-  const { data, count, error } = await query.order('date', { ascending: false }).order('id', { ascending: false })
+  query = query.order('date', { ascending: false }).order('id', { ascending: false });
+  if (budgetCurrency) query = query.order('portion_id');
+  const { data, count, error } = await query
     .range(page * pageSize, (page + 1) * pageSize - 1).abortSignal(signal)
     .overrideTypes<Entry[], { merge: false }>();
   if (error) throw error;
@@ -132,7 +143,7 @@ export async function getRules(mode: ConnectionMode, signal: AbortSignal, id?: s
   return { options, accounts: accounts.map((a) => ({ value: a.id, label: a.name })), rules: result.data, source };
 }
 
-export async function saveLedger(mode: ConnectionMode, action: 'edit' | 'confirm' | 'reject' | 'unlink' | 'save_rule' | 'delete_rule',
+export async function saveLedger(mode: ConnectionMode, action: 'allocate' | 'reject_reimbursement' | 'edit' | 'confirm' | 'reject' | 'unlink' | 'save_rule' | 'delete_rule',
   target: Entry | Rule | null, data: Record<string, unknown> = {}) {
   const result = await client().functions.invoke('ledger-actions', {
     body: { action, mode, id: target?.id ?? null, version: target?.updated_at ?? null, data },

@@ -5,7 +5,8 @@ import { AppState } from 'react-native';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 import { type ExportRow, type Format, readPage, releaseExport, startExport } from '../../repositories/data-actions';
 
-const columns = ['id', 'date', 'account', 'merchant', 'amount', 'currency', 'category', 'flow', 'pending', 'excluded_from_budget', 'note'];
+const columns = ['id', 'date', 'account', 'merchant', 'amount', 'currency', 'category', 'flow', 'pending', 'excluded_from_budget',
+  'payment_channel', 'offset_minor', 'recovered_minor', 'unresolved_minor', 'note'];
 const folder = () => new Directory(Paths.cache, 'financial-exports');
 
 export function clearTemporaryExports() {
@@ -42,7 +43,7 @@ export async function exportData(mode: ConnectionMode, format: Format, signal: A
     try {
       const encoder = new TextEncoder();
       const write = (text: string) => handle.writeBytes(encoder.encode(text));
-      const metadata = { version: 1, environment: mode, exportedAt: job.created, count: job.count };
+      const metadata = { version: 2, environment: mode, exportedAt: job.created, count: job.count };
       await write(format === 'csv' ? columns.join(',').replace(',amount,', ',amount_minor,') + '\r\n'
         : JSON.stringify(metadata).slice(0, -1) + ',"records":[\n');
       let after = '0';

@@ -34,6 +34,8 @@ test('CSV quotes notes, neutralizes formulas and retains signed integer minor un
   const row = csvRow({ merchant: ' =2+2', note: 'a,b"c\nline', amount: '-9007199254740993', pending: false });
   expect(row).toContain('"\' =2+2",-9007199254740993,');
   expect(row).toContain('"a,b""c\nline"\r\n');
+  expect(csvRow({ amount: '4000', payment_channel: 'zelle', offset_minor: '2500',
+    recovered_minor: '0', unresolved_minor: '1500' })).toContain('"zelle","2500","0","1500"');
   expect(() => csvRow({ amount: '-3+99' })).toThrow();
 });
 
@@ -45,6 +47,7 @@ test('writes exact paged JSON then cleans up on share dismissal', async () => {
   invoke.mockResolvedValueOnce({ data: { data: true }, error: null });
   await exportData('sandbox', 'json', new AbortController().signal);
   const output = JSON.parse(mockOutput);
+  expect(output.version).toBe(2);
   expect(output.records).toHaveLength(2);
   expect(output.records[1].data.quantity).toBe('1.123456789012345678');
   expect(mockDelete).toHaveBeenCalled();

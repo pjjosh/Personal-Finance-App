@@ -217,3 +217,40 @@ test('verifying a different provider after offline startup invalidates all resto
   expect(await session.cached(activityKey(0))).toBeUndefined();
   await session.close();
 });
+
+test('offline Activity keeps one receipt and projects only active offsets for budget drill-down', () => {
+  const part = { id: 'a', receipt: 'r', kind: 'linked_expense', amount: '100', category: 'food',
+    categoryName: 'Dining', status: 'confirmed' };
+  const entry = { ...pending, id: 'r', currency: 'USD', amount: '500', pending: false, flow: 'adjustment',
+    portions: [part, { ...part, id: 'b', kind: 'category_only' }, { ...part, id: 'c', status: 'needs_review' },
+      { ...part, id: 'd', kind: 'income' }] } as Entry;
+  const data = { ...recent, rows: [entry] };
+  expect(recentPage(data, activityKey(0))).toEqual({ rows: [entry], count: 1 });
+  expect(recentPage(data, activityKey(0, { ...allActivity, budgetCurrency: 'USD', category: 'food' })))
+    .toMatchObject({ rows: [{ portion_id: 'a', amount: '100' }, { portion_id: 'b', amount: '100' }], count: 2 });
+});
+
+test('receipt refresh retires a suspended offset from saved spending and sign-out removes the split', async () => {
+  const store = new FinanceSession('payment-history');
+  const part = { id: 'link', kind: 'linked_expense', receipt: 'r', expense: 'dinner', category: 'dining',
+    categoryName: 'Dining', amount: '2500', status: 'confirmed', otherLabel: 'Group dinner' };
+  const entry = { ...pending, id: 'r', pending: false, amount: '4000', currency: 'USD', payment_channel: 'zelle',
+    flow: 'adjustment', unresolved_minor: '1500', portions: [part] } as Entry;
+  const spending = activityKey(0, { ...allActivity, budgetCurrency: 'USD', category: 'dining' });
+  await store.status();
+  jest.mocked(getRecent).mockResolvedValueOnce({ ...recent, rows: [entry] });
+  await store.refreshRecent('sandbox', true);
+  const restored = new FinanceSession('payment-history');
+  expect(await restored.cached(spending)).toMatchObject({ data: { count: 1, rows: [{ amount: '2500' }] } });
+  jest.mocked(getRecent).mockResolvedValueOnce({ ...recent, rows: [{ ...entry, unresolved_minor: '4000',
+    portions: [{ ...entry.portions![0], status: 'needs_review', reason: 'ineligible' }] }] });
+  await store.refreshRecent('sandbox', true);
+  expect(await restored.cached(spending)).toMatchObject({ data: { count: 0 } });
+  expect(await restored.cached(['detail', 'r'])).toMatchObject({ data: { entry: {
+    unresolved_minor: '4000', portions: [{ status: 'needs_review' }],
+  } } });
+  await store.close();
+  expect(await restored.cached(['detail', 'r'])).toBeUndefined();
+  expect(await new DiskCache('payment-history').read('sandbox', ['recent'])).toBeUndefined();
+  await restored.close();
+});

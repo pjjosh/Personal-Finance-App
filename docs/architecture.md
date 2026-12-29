@@ -35,7 +35,7 @@ Connected in Iteration 14:
 * Venmo — Personal
   * observed USD wallet balances and transaction history
   * incoming and outgoing activity subject to owner review
-  * reimbursement allocations planned for 14.3–14.4
+  * shared receipt review and reimbursement accounting with Chase Zelle in Iteration 14
 
 The user should not need to manually upload CSV files during normal use. A connected Venmo wallet extends the existing canonical ledger; it is not a separate accounting system.
 
@@ -522,9 +522,15 @@ Security purchase
 
 Only ordinary expenses participate in normal spending calculations. Positive expense refunds reduce spending rather than increase earned income.
 
-## Peer-to-peer payment classification (Iteration 14 — planned)
+## Peer-to-peer payment classification (Iteration 14 — Venmo and Zelle)
 
-Venmo is a payment platform, not a transaction category. Provider classifications or descriptive words such as "reimbursement" are evidence, not an instruction to change the user's budget.
+Venmo and Zelle are payment channels. The transaction's provider remains the existing environment-scoped Plaid feed. Zelle requires no institution, connection, Item, product or additional credentials. A bank payment and a wallet movement can describe different events. Never synthesize a Zelle wallet or merge rows by participant or amount.
+
+On December 29, 2026, a read-only aggregate inspection of 332 current Production Chase transactions found nine Zelle descriptions. Four started with “Zelle payment from” and had positive canonical amounts. Five started with “Zelle payment to” and had negative amounts. All were posted. No merchant or detailed category field contained Zelle. Six were provider transfers. Three outgoing rows had previously been classified as expenses. No participant text, reference numbers or financial amounts were collected for this analysis.
+
+Use normalized, case-insensitive, anchored description prefixes with a nonempty suffix on the existing Chase feed. Require the corresponding amount sign. A conflicting sign or zero goes to review and cannot enter automatic suggestions. Ignore owner text, incidental mentions, merchant-only matches, generic transfers and unverified bank formats. New bank formats require their own evidence. The existing verified Venmo institution supplies the wallet channel independently. Keep channel metadata separate from economic purpose, even after an owner decision.
+
+Both channels use the same posted-receipt eligibility, transfer precedence, deterministic confidence scoring, manual history search and allocation accounting. Start uncertain receipts and outgoing payments as reviewable adjustments. A confirmed outgoing shared expense is an ordinary negative expense eligible to receive several repayments from either channel. A receipt can offset several expenses or only a portion of one. Resolve the residue separately. Owner-confirmed income and internal transfers use their existing ledger treatments. Neither direction nor a provider category establishes purpose. Never let a tentative suggestion change totals.
 
 The ledger must distinguish these economic meanings:
 
@@ -538,7 +544,7 @@ The ledger must distinguish these economic meanings:
 | Receive repayment of loan principal, or another non-spending adjustment | Adjustment, with explicit owner treatment as appropriate |
 | Incoming or outgoing peer-to-peer payment with uncertain purpose | Unresolved; display in Needs review |
 
-Do not introduce a new `cashflow_type` merely to encode a provider. Use the existing canonical flow classifications and a separate reimbursement allocation model; choose any necessary schema changes explicitly during 14.1/14.3. An unresolved incoming payment may use the existing adjustment flow with a dedicated review reason. The original imported amount, date, provider identity and raw signals remain unchanged. A payment can have multiple allocation portions; no single transaction-level category or flow may double-count them. Explicit decisions take precedence over provider signals. See Section 12 for allocation and review rules.
+Use `transactions.payment_channel` alongside the existing cashflow classifications and separate allocations. An unresolved incoming payment may use the existing adjustment flow with a dedicated review reason. The original imported amount, date, provider identity and raw signals remain unchanged. A payment can have multiple allocation portions; no single transaction-level category or flow may double-count them. Explicit decisions take precedence over provider signals. See Section 12 for allocation and review rules.
 
 ---
 
@@ -614,16 +620,16 @@ A bank statement may already contain Venmo activity before the wallet is connect
 
 Wallet funding/withdrawal matching and shared-expense reimbursement matching are separate mechanisms. A transfer's equal and opposite amounts must not be mistaken for a reimbursement; a confirmed funding leg cannot also be classified as reimbursement income or an offset.
 
-## Reimbursement model (Iteration 14 — planned)
+## Reimbursement model (Iteration 14 — deployed)
 
-A reimbursement offsets the owner's personal cost of an earlier external expense. It is not earned income and it is not an internal transfer. Remove ambiguity through explicit allocations and owner decisions, not by rewriting the provider-originated charge or receipt.
+A Venmo or Zelle reimbursement reduces the owner’s personal cost of an external expense. Owner-confirmed allocations leave the original charge and receipt intact.
 
 Example:
 
 ```text
 Chase restaurant charge    -$160.00
 Venmo receipt from friend  +$40.00
-Venmo receipt from friend  +$40.00
+Zelle receipt from friend  +$40.00
 Venmo receipt from friend  +$40.00
 Confirmed reimbursements   $120.00
 Net personal expense        $40.00
@@ -631,41 +637,16 @@ Net personal expense        $40.00
 
 Each receipt and charge remains a real, separate ledger transaction. The confirmed allocation relationship gives them accounting meaning. Support one receipt covering multiple expenses, multiple receipts covering one expense, partial reimbursements, and multiple category allocations. For example, a single $60 receipt can offset $40 of Dining and $20 of Groceries.
 
-### Proposed canonical data model
+### Canonical data model and APIs
 
-Names below are proposed logical entities; finalize migrations, indexes, exact types and RPC contracts during 14.1/14.3. Reuse the existing owner/provider and Production/Sandbox mapping. Never put live Item IDs, access tokens, receipt emails or raw payloads on the client.
+The four migrations starting with `20261229` were applied to Production on December 29, 2026. They use the existing provider keys `plaid` and `plaid_sandbox`. The channel values are `venmo`, `zelle`, and `zelle_conflict`. A disappearing Zelle signal stays in conflict until review. A reversal signal blocks assignment.
 
-```text
-reimbursement_candidates
-  id
-  user_id
-  provider
-  receipt_transaction_id
-  expense_transaction_id
-  suggested_amount_minor
-  score
-  evidence_codes
-  status
-  scoring_version
-  created_at
-  updated_at
-
-reimbursement_allocations
-  id
-  user_id
-  provider
-  receipt_transaction_id
-  expense_transaction_id (nullable for category-only allocations)
-  category_id (explicit for category-only allocations)
-  amount_minor
-  currency_code
-  allocation_kind (linked_expense | category_only)
-  status (confirmed | needs_review | revoked)
-  version / updated_at
-  created_at
-```
-
-Store owner decisions (including rejections, corrections and explicit classification of any residue), either in these entities or separate decision records as justified by the existing ledger model. Treat these fields as a design contract, not pre-existing database tables. Candidate scores are ranking metadata, not authorization. Confirmed allocations are canonical owner-owned state.
+* `reimbursement_allocations` stores the receipt, optional expense or explicit category, currency, positive bigint amount, timestamps, status and reason. The kinds are `linked_expense`, `category_only`, `income` and `adjustment`. A linked portion inherits the current expense category. Composite foreign keys bind both transactions to the same user and environment and categories to their owner.
+* `reimbursement_rejections` records dismissed receipt/charge pairs with timestamps. A dismissal suppresses further suggestions for that pair. A deliberate manual assignment is still possible.
+* The two tables allow owner-only reads under RLS. The authenticated `ledger-actions` Edge Function binds the caller and configured environment. It dispatches `allocate` and `reject_reimbursement` to service-only `edit_reimbursements`. The existing finance deletion barrier and profile lock serialize decisions. The request supplies the receipt version and each linked charge version. Updating either end advances its version. A stale request returns a conflict and leaves all portions intact.
+* `allocate` takes the currency and up to 50 lines with exact minor-unit strings. Replace the complete split atomically after validation. A charge can appear once per split. Superseded lines become `revoked`. An empty split clears an existing decision. Invalidated lines remain `needs_review` with a reason until the owner replaces or clears them. Whole-transaction classification and transfer decisions still use the existing ledger editor.
+* `connected_ledger` returns one real movement, active or suspended portions, unresolved amount, confirmed offsets and lifetime recovery. `budget_entries` projects confirmed contributions with a stable portion ID and the actual transaction ID. Category counts use distinct transaction IDs. Only posted expense offsets affect net spending. Income portions enter posted income. The underlying adjustment and its unassigned remainder make no contribution. Recurring detection continues to examine original movements and skips these adjustments.
+* JSON archive version 2 includes allocations, rejected pairs and payment review alongside ledger rows. CSV retains one row per visible transaction and adds payment channel, offset, recovered and unresolved minor units. The same reimbursement appears from both perspectives, so never sum offsets and recoveries together. Scoped deletion cascades through the transaction keys. The existing encrypted recent-activity cache stores the detail snapshot. Budget drill-downs project only confirmed offsets while ordinary Activity stays unsplit. A successful write invalidates ledger, reports and related caches. Suggestions are never written to disk.
 
 ### Allocation and manual assignment rules
 
@@ -681,20 +662,28 @@ Store owner decisions (including rejections, corrections and explicit classifica
 
 ### Candidate generation and ranking
 
-Build the manual workflow and server accounting first (14.3–14.4). Iteration 14.5 generates deterministic suggestions using actual available Plaid fields. No external AI service, bank credentials, web scraping, or assumed Venmo notes/participant identifiers.
+The caller-RLS RPC `get_reimbursement_options` uses the same `reimbursable_receipts` and `reimbursable_expenses` eligibility views as the mutation. Resolve competing transfers first. Both channels use one algorithm. Ranking runs for the requested receipt against current data when the owner opens the editor. This avoids stale candidate records, a historical scoring job and extra provider calls. Only owner decisions persist. There is no external AI service.
 
-1. Reconcile provider pending/posted identity and internal wallet/card funding transfers before ranking reimbursements.
-2. Find eligible unresolved positive peer-to-peer receipts. Search posted eligible external expenses for this owner, provider/environment and currency. Begin with a configurable 30-day lookback from receipt date, plus a small permitted posting-date tolerance if justified by observed data. Manual search is not restricted to that window.
-3. Generate bounded candidates using date proximity, amount relationship (including partial payments or plausible equal shares), normalized merchant/description tokens, category compatibility and optional confirmed historical patterns. Use only fields that really exist. Missing descriptions or names are not fabricated; exact amount alone cannot authorize a reimbursement. A common fraction such as one quarter of a bill is weak evidence, never proof.
-4. Use deterministic explainable scoring and stable tie-breaking. Rank a bounded set of suggestions per receipt (for example, the top five), expose understandable evidence, and flag ambiguity. Multiple similar receipts can point at one expense, but suggestions are not allocations.
-5. Never auto-confirm reimbursement allocations in Iteration 14. Only owner confirmation changes financial calculations. Preserve rejected pairs and prior manual decisions on reruns so the same rejected suggestion is not repeatedly resurfaced without materially changed evidence.
-6. Regenerate only affected candidates after a relevant sync, classification, account or allocation change. Keep scoring version and reason metadata; avoid storing full provider responses or private descriptions in operational logs.
+With a null search, consider at most the 250 most recent eligible charges from the receipt date back 30 days inclusive (configurable from 1 to 90). Drop rejected and already assigned pairs. Other confirmed receipts consume charge capacity. Score version 1 uses the remaining receipt amount and available charge capacity.
 
-The implementation should document and test chosen window, thresholds, ranking weights and tie-break behavior using synthetic fixtures. It must handle missing metadata, identical dinner charges, repeated same-amount receipts and multiple plausible matches.
+| Evidence | Points |
+| --- | ---: |
+| Exact remaining capacity | 50 |
+| Otherwise, half, third or quarter of original charge within capacity | 20 |
+| Otherwise, potential partial allocation | 10 |
+| Posting proximity | 30 minus days apart, minimum 0 |
+| Common nongeneric word of at least four characters including a letter in the first 256 characters of available labels | 15 |
+| Matching owner or rule category other than Uncategorized | 5 |
+
+Show up to five results scoring at least 30, ordered by descending score, transaction date and stable ID. Return reasons and flag tied scores. Scores rank evidence and have no probabilistic interpretation. Missing names and notes contribute nothing. Never invent a participant, treat a fraction as proof, or save an offset automatically.
+
+Any non-null search uses literal case-insensitive merchant or fallback label text and the full eligible history. Blank text lists all available charges. Pages contain 25 results and one lookahead row. The owner may assign any positive amount within both caps. The editor offers the lesser of remaining receipt and available expense capacity as an editable starting value.
 
 ### Synchronization and lifecycle
 
 Imports, replays, pending-to-posted supersession, transfer changes, category edits, refunds, reversals, currency/amount changes, account visibility changes, provider removal and permanent deletion must preserve or revalidate decisions. When valid, carry relationships to the canonical posted identity; avoid duplicate allocations. If the underlying eligibility, amount or refund relationship is no longer safe, preserve a reviewable record, deactivate the invalid offset, expose the reason and recalculate affected summaries atomically. Do not silently reassign an owner-confirmed reimbursement to a different charge.
+
+Movement, currency or account changes, reversals, lost eligibility, later competing transfer proposals, removals and hidden accounts suspend affected portions. A correction to an expense category refreshes linked receipt months. Moving a receipt refreshes its previous and new months. The current feed has no reliable refund-to-charge key. Separate merchant refunds reduce reported spending independently. The charge cap and personal cost detail account only for confirmed linked recoveries until a reliable refund relationship exists.
 
 The canonical budget/insights model uses confirmed allocations and posting dates (Sections 26–28). The historical ledger and real account balances never change just because a reimbursement was matched or unmatched. Both allocation and review data must be owner/environment scoped, exported and purged through the existing privacy lifecycle.
 
@@ -1166,9 +1155,9 @@ Transfers and investments are excluded.
 
 Pending expenses are tracked separately.
 
-## Reimbursement-aware spending (Iteration 14 — planned)
+## Reimbursement-aware spending (Iteration 14 — deployed backend)
 
-Maintain one canonical budget-entry calculation shared by Home, Budget, category drill-downs and Insights; do not bolt a second client-side subtraction onto a summary. Before changes, inspect the existing `budget_entries`, monthly summary triggers, connected ledger views and queries. Derive allocation contributions without adding fictional provider transactions or counting a receipt more than once.
+Home, Budget, category drill-downs and Insights use the same `budget_entries` contributions and monthly summaries. Each confirmed portion contributes once.
 
 ```text
 net posted spend = eligible posted expense charges
@@ -1342,7 +1331,7 @@ Transaction detail allows:
 
 User edits must survive provider refreshes.
 
-## Reimbursement review and detail (Iteration 14 — planned)
+## Reimbursement review and detail (Iteration 14 — installed)
 
 Reuse the Activity tab, existing Needs review queue, transaction detail and Finly light/dark components. Do not change underlying routes unnecessarily.
 
@@ -1890,7 +1879,7 @@ The Transactions tab filters and counts rows before paging by descending date an
 
 ---
 
-## Iteration 14 — Venmo integration and reimbursement reconciliation (in progress)
+## Iteration 14 — Venmo, Zelle and reimbursement reconciliation (in progress)
 
 **Goal:** reliably determine the owner's personal spending when purchases involve shared expenses, P2P payments, reimbursements and wallet funding, without manual recurring CSV imports or unnecessary infrastructure.
 
@@ -1916,7 +1905,13 @@ Iterate in order. The approved Venmo strategy skips Plaid Sandbox. Local tests u
 * Extend funding/withdrawal transfer evidence and review paths. Test bank-funded payments, withdrawals, wallet-balance payments, missing counterpart, ambiguous equal amounts and fees. Do not blanket-exclude historical Chase Venmo entries; protect earlier manual edits.
 * **Acceptance:** local synthetic tests with mocked linking, discovery, sync, retry, pending-to-posted and duplicate/unauthorized institutions pass. Record the actual account and transaction field coverage, missing fields, observed update behavior and limitations after the approved first import. Verify that confirmed wallet transfers contribute nothing to income or spending, the external payment counts once and existing institution paths and queues remain intact. Leave new Production linking disabled.
 
+### 14.2 extension — Zelle through existing bank feeds
+
+Detect the observed Chase patterns in the existing ledger refresh after pending reconciliation. Use the same owner lock, manual precedence and transfer review workflow. Test both directions, ambiguous labels, competing candidates, manual overrides, environment boundaries and replay with synthetic rows. Review historical changes in bounded batches before authorizing a hosted backfill. No Production writes are part of discovery.
+
 ### 14.3 — Reimbursement model, APIs and accounting
+
+**Backend deployed through 14.5.** The four migrations and `ledger-actions` v10 are live with JWT verification enabled. The mobile workflow passed local tests. Section 12 specifies the implemented model. The [rollout checklist](venmo.md#shared-venmo-and-zelle-rollout) covers historical review and remaining 14.6 acceptance. The owner updated the iPhone app. The separately approved historical pass is complete. See 14.6 for verification status.
 
 * Add reviewed migrations for scoped candidate/confirmed allocation/decision state (Section 12). Define RLS, foreign keys, exact minor-unit caps and version/concurrency semantics; service-only atomic create/update/confirm/reject/revoke/reclassify actions.
 * Implement linked and category-only allocations, receipt residues, one-to-many and many-to-one handling. Resolve manual choices through authorized server paths; do not make the matcher a prerequisite. Preserve provider-sourced amounts, IDs, dates and raw signals. Revalidate decisions and offsets when underlying records change.
@@ -1932,14 +1927,16 @@ Iterate in order. The approved Venmo strategy skips Plaid Sandbox. Local tests u
 
 ### 14.5 — Deterministic candidate generation and ranking
 
-* Implement bounded candidate generation after canonical transfer reconciliation and the manual workflow. Use real available fields and configurable lookback, evidence, scoring and stable tie-breaking (Section 12). Persist/recompute only affected candidates, preserve rejections and present reasons; suggestions never create financial offsets by themselves.
+* Implement bounded candidate generation after canonical transfer reconciliation and the manual workflow. Use real available fields and configurable lookback, evidence, scoring and stable tie-breaking (Section 12). Compute suggestions on demand per receipt, preserve rejections and present reasons; suggestions never create financial offsets by themselves.
 * Use realistic synthetic fixtures for group dinners, unequal shares, similar merchant charges, missing descriptions, delayed payments, duplicate webhook delivery and multiple plausible candidates. Validate high-confidence ordering, ambiguity, no matches and repeated replays. No external AI provider or automatic confirmation in this iteration.
 * **Acceptance:** suggestions are explainable, deterministic, amendable, bounded and read-only with respect to accounting until owner confirmation; manual search/review works without suggestions; ambiguity/rejections never force reclassification.
 
 ### 14.6 — Historical reconciliation, security, rollout and acceptance
 
+**Historical processing completed December 29, 2026.** A rollback preview and guarded, profile-locked pass tagged 40 Venmo movements and nine Chase Zelle payments. All 49 went to review. Three previous Zelle expenses left classified spending in three months. No incoming payment became income and no match was confirmed. Monthly and category comparisons against canonical contributions found no discrepancies. The owner verified assignment, full-history search and Review later on the updated iPhone for both channels. Home, Budget and Insights agreed. A hosted recheck confirmed no allocation was saved. The [acceptance record](venmo.md#iteration-146-acceptance) tracks remaining evidence, including the next automatic sync, a genuine confirmed reimbursement and hosted CI.
+
 * Verify all existing and new lint, typecheck, navigation, Edge, database and security/regression tests; add tests for full flow from provider ingestion through reconciliation, summaries, offline refresh, sign-out, export and scoped deletion. Run automated tests locally with synthetic data and mocked provider responses. Use the already connected account for authorized iPhone checks. Review migrations, indexes, detector boundedness and recovery procedures.
-* Plan a bounded, idempotent candidate backfill of existing eligible history; preserve owner edits, unresolved items and original dates. No historical bulk auto-matches or blanket retroactive reclassification of Chase Venmo activity.
+* Plan a bounded, idempotent payment-channel backfill of existing eligible history; preserve owner edits, unresolved items and original dates. No historical bulk auto-matches or blanket retroactive reclassification of Chase Venmo activity.
 * Document exact one-time manual setup (current plan/cap, deployment/migration preview, verified institution ID, owner approvals, narrow gate, Mac Link, checkpoint, disabling linking, sync/status check, first import). Review the separate deployment and Item approvals from 14.2. Do not repeat linking at acceptance. Obtain approval for any further hosted deployment. Verify no credentials or financial data exposed by logs or screenshots. If availability/fields differ on the first authorized import, report and pause unsupported functionality instead of guessing.
 * **Acceptance:** reviewed CI and actual authorized iPhone smoke test; Venmo appears only when connected and supported, actual financial data syncs without a running Mac, wallet funding isn't double-counted, unmatched items can be reviewed later, reimbursement totals agree across screens and no original record or existing institution has been damaged. Report remaining limitations and deviations from spec.
 
