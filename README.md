@@ -8,6 +8,10 @@
 
 Use the existing hosted account on the iPhone for manual testing. Edits there persist in Production. Run automated tests and migration checks locally. Use Plaid Sandbox for provider integration experiments. The [hosted Sandbox setup](docs/chase.md#hosted-sandbox-setup) is for a new project only.
 
+## Iteration 13.4 iPhone update
+
+Follow the [iPhone acceptance checklist](docs/Finly-13.4-iPhone-checklist.md) to install in place and verify details, privacy and device authentication. In Activity, **Show transactions** applies the draft filters. Back cancels them. Open a transaction and choose **Edit transaction** to change its details.
+
 ## Iteration 13.3 iPhone update
 
 If Finly 13.2 is installed, connect and unlock the paired phone. From the repository root run `nvm use` and `node scripts/install-iphone.mjs` to replace the bundled app in place. There are no new native dependencies or backend steps. For an older installation, complete the branding setup below first.
