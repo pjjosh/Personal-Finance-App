@@ -20,7 +20,7 @@ import { getConnectedAccountDetail } from '../src/repositories/investments';
 import type { Stream } from '../src/features/recurring/model';
 import { getUpcoming, getStream, getStreams, getTransactionStream, changeRecurring } from '../src/repositories/recurring';
 import { activityKey, allActivity } from '../src/repositories/activity';
-import { type Entry, getActivity, getDetail, getRules, saveLedger } from '../src/repositories/ledger';
+import { type Entry, getActivity, getDetail, getRules, previewRule, saveLedger } from '../src/repositories/ledger';
 
 jest.mock('@react-native-community/netinfo', () => require('@react-native-community/netinfo/jest/netinfo-mock'));
 jest.mock('expo-sqlite', () => ({}));
@@ -67,7 +67,7 @@ const december: BudgetMonth = {
 
 jest.mock('../src/repositories/ledger', () => ({
   ...jest.requireActual('../src/repositories/ledger'),
-  getActivity: jest.fn(), getDetail: jest.fn(), getRules: jest.fn(), saveLedger: jest.fn(),
+  getActivity: jest.fn(), getDetail: jest.fn(), getRules: jest.fn(), previewRule: jest.fn(), saveLedger: jest.fn(),
 }));
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -419,6 +419,7 @@ test('creates an ordered category rule from the original merchant', async () => 
   await userEvent.setup().press(screen.getByRole('button', { name: 'Save rule' }));
   expect(saveLedger).toHaveBeenCalledWith('sandbox', 'save_rule', null, {
     account: null, term: 'Linked purchase', priority: 5, category: 'dining', active: true, kind: 'merchant_exact',
+    history: false, direction: 'outgoing', channel: null, amount: null, currency: null, flow: null,
   });
   expect(await screen.findByText('Rules updated.')).toBeVisible();
 });
@@ -1188,4 +1189,44 @@ test('a tied suggestion remains a draft until confirmed, then opens the linked c
   expect(screen).toHavePathname('/connected-transaction/charge');
   await fireEvent.press(screen.getByText('Payment'));
   expect(await screen.findByText('Edit allocation')).toBeVisible();
+});
+
+test('Zelle rent rule previews Housing spending, protects stale edits and saves exact scoped amounts', async () => {
+  const source = { ...connected, amount: '-260000', pending: false, review: true, payment_channel: 'zelle',
+    original_merchant: null, description: 'Zelle payment to Example Property', category_id: null,
+    category_source: 'fallback', cashflow_source: 'zelle_review', flow: 'adjustment' };
+  jest.mocked(getRules).mockResolvedValue({ options: [...options, { value: 'home', label: 'Housing' }],
+    accounts: [{ value: source.account_id, label: 'Checking' }], rules: [], source });
+  jest.mocked(previewRule).mockResolvedValue({ count: 3, unchanged: 1, stamp: 'a'.repeat(64), examples: [{
+    date: source.date, amount: source.amount, currency: 'USD', label: 'Example Property',
+    beforeCategory: 'Uncategorized', afterCategory: 'Housing', beforeFlow: 'adjustment', afterFlow: 'expense',
+  }] });
+  jest.mocked(saveLedger).mockRejectedValueOnce(new Error('changed')).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/category-rules?source=live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  const input = await screen.findByLabelText('Match text');
+  expect(input.props.value).toBe(source.description);
+  await fireEvent.press(screen.getByText('Housing'));
+  await fireEvent.press(screen.getByText('Expense'));
+  await fireEvent.changeText(input, 'Zelle payment to');
+  expect(screen.getByRole('button', { name: 'Save rule' })).toBeDisabled();
+  await fireEvent.changeText(input, 'Example Property');
+  await fireEvent(screen.getByLabelText('Match exact amount'), 'valueChange', true);
+  expect(screen.getByDisplayValue('2600.00')).toBeVisible();
+  await fireEvent(screen.getByLabelText('Include earlier transactions'), 'valueChange', true);
+  await fireEvent.press(screen.getByText('Preview changes'));
+  const fields = { kind: 'description_contains', term: 'Example Property', account: source.account_id, category: 'home',
+    flow: 'expense', channel: 'zelle', direction: 'outgoing', amount: '260000', currency: 'USD',
+    priority: 100, active: true, history: true };
+  expect(previewRule).toHaveBeenCalledWith('sandbox', null, fields);
+  expect(saveLedger).not.toHaveBeenCalled();
+  expect(await screen.findByText(/3 existing transactions would change/)).toBeVisible();
+  expect(screen.getByText(/Housing · expense/)).toBeVisible();
+  await fireEvent.press(screen.getByText('Confirm and save rule'));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByText('Confirm and save rule')).toBeNull();
+  await fireEvent.press(screen.getByText('Preview changes'));
+  await fireEvent.press(await screen.findByText('Confirm and save rule'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'save_rule', null, { ...fields, stamp: 'a'.repeat(64) });
+  expect(await screen.findByText('Rules updated.')).toBeVisible();
 });

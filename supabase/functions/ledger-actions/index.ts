@@ -34,6 +34,70 @@ function validLine(value: unknown) {
   }
 }
 
+function specificTerm(term: unknown) {
+  if (typeof term !== "string" || term.length > 160) return false;
+  const generic = new Set(
+    "zelle venmo plaid chase schwab fidelity bank payment payments to from for transfer received sent debit credit online purchase transaction ach p2p usd"
+      .split(" "),
+  );
+  return term.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((word) =>
+    word.length >= 2 && /\p{L}/u.test(word) && !generic.has(word) &&
+    !"venmo".includes(word) && !"zelle".includes(word)
+  );
+}
+
+function validRule(data: JsonObject) {
+  const {
+    category,
+    account,
+    direction,
+    flow,
+    channel,
+    amount,
+    currency,
+    priority,
+    kind,
+  } = data;
+  if (
+    typeof data.history !== "boolean" || typeof data.active !== "boolean" ||
+    typeof priority !== "number" || !Number.isInteger(priority) ||
+    priority < 0 || priority > 9999 ||
+    (account !== null && !isUuid(account)) ||
+    (category !== null && !isUuid(category)) ||
+    (category === null && flow === null)
+  ) return false;
+  if (kind === "account") {
+    return isUuid(account) && data.term === null && flow === null &&
+      direction === null && channel === null && amount === null &&
+      currency === null;
+  }
+  if (
+    typeof kind !== "string" ||
+    !["merchant_exact", "merchant_contains", "description_contains"].includes(
+      kind,
+    ) ||
+    !specificTerm(data.term)
+  ) return false;
+  if (
+    channel !== null && channel !== "venmo" && channel !== "zelle" &&
+    channel !== "other"
+  ) return false;
+  if (
+    direction !== null && direction !== "incoming" && direction !== "outgoing"
+  ) return false;
+  if (
+    flow !== null &&
+    (!direction || !(flow === "transfer" || flow === "adjustment" ||
+      (flow === "income" && direction === "incoming") ||
+      (flow === "expense" && direction === "outgoing")))
+  ) return false;
+  return amount === null
+    ? currency === null
+    : typeof amount === "string" && /^[1-9][0-9]{0,18}$/.test(amount) &&
+      BigInt(amount) <= 9223372036854775807n &&
+      typeof currency === "string" && /^[A-Z]{3}$/.test(currency);
+}
+
 function validData(action: string, data: JsonObject) {
   switch (action) {
     case "allocate":
@@ -43,17 +107,12 @@ function validData(action: string, data: JsonObject) {
         data.lines.every(validLine);
     case "reject_reimbursement":
       return isUuid(data.expense) && validVersion(data.version);
+    case "preview_rule":
+      return data.remove === true
+        ? Object.keys(data).length === 1
+        : validRule(data);
     case "save_rule":
-      return isUuid(data.category) && typeof data.active === "boolean" &&
-        typeof data.priority === "number" && Number.isInteger(data.priority) &&
-        data.priority >= 0 && data.priority <= 9999 &&
-        (data.kind === "account"
-          ? isUuid(data.account) && data.term === null
-          : typeof data.kind === "string" &&
-            ["merchant_exact", "merchant_contains", "description_contains"]
-              .includes(data.kind) &&
-            data.account === null && typeof data.term === "string" &&
-            data.term.trim().length > 0 && data.term.length <= 160);
+      return validRule(data);
     case "edit":
       if ("excluded" in data && typeof data.excluded !== "boolean") {
         return false;
@@ -68,6 +127,8 @@ function validData(action: string, data: JsonObject) {
     case "reject":
       return isUuid(data.other) && validVersion(data.otherVersion);
     case "delete_rule":
+      return typeof data.stamp === "string" &&
+        /^[0-9a-f]{64}$/.test(data.stamp);
     case "unlink":
       return true;
     default:
@@ -81,17 +142,27 @@ export const handler = serve(async (request) => {
   const { action, id, version, data, mode } = await jsonBody(request);
   if (
     mode !== environment() || typeof action !== "string" ||
-    !(action === "save_rule" && id === null && version === null ||
+    !((action === "save_rule" || action === "preview_rule") && id === null &&
+        version === null ||
       isUuid(id) && validVersion(version)) ||
     !data || typeof data !== "object" || Array.isArray(data) ||
     !validData(action, data as JsonObject)
   ) {
     throw new RequestError(400, "invalid_request");
   }
-  const rule = action === "save_rule" || action === "delete_rule";
+  const rule = ["preview_rule", "save_rule", "delete_rule"].includes(action);
+  const fields = data as JsonObject;
+  if (
+    (action === "preview_rule" && fields.remove === true && id === null) ||
+    (action === "save_rule" && (id !== null || fields.history) &&
+      !(typeof fields.stamp === "string" &&
+        /^[0-9a-f]{64}$/.test(fields.stamp)))
+  ) {
+    throw new RequestError(400, "invalid_request");
+  }
   const saved = await rpc(
     rule
-      ? "edit_category_rule"
+      ? "manage_payment_rule"
       : action === "allocate" || action === "reject_reimbursement"
       ? "edit_reimbursements"
       : "edit_connected_transaction",
@@ -104,6 +175,13 @@ export const handler = serve(async (request) => {
       p_data: data,
     },
   );
+  if (rule && saved && typeof saved === "object") {
+    const result = saved as JsonObject;
+    if (action === "preview_rule" && typeof result.stamp === "string") {
+      return { preview: result };
+    }
+    if (result.saved === true) return { saved: true };
+  }
   if (saved !== true) throw new RequestError(409, "refresh_required");
   return { saved };
 });

@@ -14,6 +14,17 @@ The [one-time connection and first import](docs/venmo.md) are complete. Keep new
 
 The [shared reimbursement workflow](docs/venmo.md#shared-venmo-and-zelle-rollout) is deployed and historical tagging is complete. Chase supplies Zelle through its existing bank feed. No additional connection is needed. In **Activity → Needs review**, open a posted incoming Venmo or Zelle payment and choose **Assign payment** to split it across expenses or categories. Review possible transfers first. Use **Edit transaction** for an outgoing shared expense, genuine income or an internal transfer. Unassigned amounts stay in review.
 
+## Iteration 14.7 payment rules
+
+**Production backend deployed. The iPhone update is pending.** The database is current and `ledger-actions` v11 is active with JWT verification enabled. Older builds cannot save rules. Connect and unlock the paired iPhone, then run `nvm use` and `node scripts/install-iphone.mjs` from the repository root for an [in-place update](#install-the-independent-iphone-release). Deployment and installation leave your existing classifications unchanged.
+
+1. Open the original outgoing rent transaction and choose **Create rule from transaction**. For a Zelle payment, check **Zelle**, **Outgoing** and the correct account.
+2. Under **Description contains**, keep a distinctive recipient name or phrase that repeats each month. Remove changing reference numbers. Optionally enable **Match exact amount** if rent is fixed. An amount or payment provider alone cannot identify rent.
+3. Choose **Housing** and **Expense**. Leave **Include earlier transactions** off for future imports only. Turn it on to restore eligible historical rent. Choose **Preview changes**, check the count and examples, then **Confirm and save rule** only if the scope is correct.
+4. Check the corresponding month's Housing total and recurring activity. Use **Activity → Manage payment rules** to edit, disable or delete a rule. Existing manual decisions and confirmed reimbursements take priority.
+
+For a project still on 14.6, keep Production linking disabled. Check the linked project against the Release configuration and run `npx --yes supabase@3.5.0 db push --remote --dry-run --skip-vault`. Expect only `20261230000100_payment_rules.sql`. With explicit approval, apply the reviewed migration with `db push --remote --skip-vault`, then deploy only `functions deploy ledger-actions --use-api` with JWT verification enabled. Verify the function, migration status, unchanged ledger and disabled linking before updating the app in place. No relink, seed, reset or worker deployment is needed.
+
 ## Iteration 13.4 iPhone update
 
 Follow the [iPhone acceptance checklist](docs/Finly-13.4-iPhone-checklist.md) to install in place and verify details, privacy and device authentication. In Activity, **Show transactions** applies the draft filters. Back cancels them. Open a transaction and choose **Edit transaction** to change its details.
@@ -344,7 +355,7 @@ Run [backfill_ledger.sql](supabase/snippets/backfill_ledger.sql) in the intended
 
 ### How the connected ledger works
 
-- Category rules match original merchant, description or account. Matching ignores case and repeated whitespace. Lower priority numbers win, then creation time and ID. Changes apply to history. A manual category wins until cleared.
+- Category rules match original merchant, description or account. Matching ignores case and repeated whitespace. Lower priority numbers win, then creation time and ID. Legacy rules include history. New payment rules default to future imports with an optional historical preview. A manual category wins until cleared.
 - Category and cashflow are independent. A positive expense represents a refund. Unclear transactions can be reviewed and assigned a type manually.
 - Only posted entries can be paired. Equal and opposite amounts in the same currency, on distinct owned accounts, within three calendar days can be suggested. Automatic links also require unique matches and corroborating evidence. A clear card payment can stand alone. Unlinking leaves both sides marked as transfers until edited.
 - Saving requires a connection. If a sync or another edit changed the entry, refresh before trying again. A replacement posting inherits pending edits once. A split posting with multiple candidates leaves edits on the original record for safety.

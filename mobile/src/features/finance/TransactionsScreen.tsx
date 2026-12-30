@@ -126,7 +126,7 @@ function TransactionFeed({ initialAccount, initialReview }: { initialAccount: st
       </>}
       <AppText variant="sectionTitle" accessibilityRole="header">Upcoming and recurring</AppText>
       <ListRow framed icon="calendar" title="Manage recurring payments" href="/recurring" />
-      <ListRow icon="filters" title="Manage category rules" href="/category-rules" />
+      <ListRow icon="filters" title="Manage payment rules" href="/category-rules" />
     </Screen>
   );
 }

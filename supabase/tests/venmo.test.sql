@@ -97,12 +97,22 @@ select ok(edit_reimbursements(r.user_id,r.provider,r.id,r.updated_at,'allocate',
 from transactions r,transactions e where r.provider_transaction_id='receipt' and e.provider_transaction_id='external';
 select ok(not exists(select from reimbursable_receipts r join transactions t using(id)
   where t.provider_transaction_id in ('funded','pending','two')),'Transfer, pending and competing wallet legs are ineligible');
+-- Apply a scoped rule, then deliver the wallet debit via the existing import path.
+select jsonb_build_object('category',id,'kind','description_contains','term','example merchant',
+  'priority',20,'channel','venmo','direction','outgoing','flow','expense','active',true,'history',true) as draft
+from categories where user_id=:'owner_id' and category_key='dining' \gset
+select manage_payment_rule(:'owner_id','plaid',null,null,'preview_rule',:'draft')->>'stamp' as stamp \gset
+select is(manage_payment_rule(:'owner_id','plaid',null,null,'save_rule',
+  :'draft'::jsonb||jsonb_build_object('stamp',:'stamp'))->>'saved','true','Wallet rule saved');
 select queue_plaid_webhook('wallet','production');
 select queue_plaid_webhook('wallet','production');
 select private.dispatch_transaction_sync(:'worker','production');
 select claim_transaction_sync(dispatch_token,'production') as replay from private.sync_runs where item_id=:'item' and status='queued' \gset
 select complete_transaction_sync((:'replay'::jsonb->>'run_id')::uuid,'first','next',1,:'changes'::jsonb ||
-  '[{"operation":"added","provider_account_id":"v","provider_transaction_id":"posted",
+  '[{"operation":"modified","provider_account_id":"v","provider_transaction_id":"wallet-only",
+     "transaction_date":"2026-12-22","amount_minor":"-900","currency_code":"USD","pending":false,
+     "description_raw":"Example Merchant","provider_category_primary":"TRANSFER_OUT"},
+    {"operation":"added","provider_account_id":"v","provider_transaction_id":"posted",
      "pending_transaction_provider_id":"pending","transaction_date":"2026-12-23","amount_minor":"700",
      "currency_code":"USD","pending":false,"provider_category_primary":"INCOME"}]'::jsonb,null,'[]');
 select ok(exists(select from transactions t join connected_ledger l using(id)
@@ -117,6 +127,9 @@ select ok((select cashflow_type='expense' and note='Dinner' from transactions wh
   'Replay preserves expense decision');
 select is((select offset_minor from connected_ledger l join transactions t using(id)
  where t.provider_transaction_id='receipt'),'123','Duplicate delivery retains exactly one recovery');
+select ok((select t.cashflow_type='expense' and t.cashflow_source='rule' and c.category_key='dining'
+  from transactions t join categories c on c.id=t.category_id where t.provider_transaction_id='wallet-only'),
+  'Provider modification after duplicate webhook applies the persistent rule before cursor commit');
 select private.queue_chase_sync(:'owner_id');
 select ok((select sync_requested is null from private.plaid_items where id=:'item'),'Chase retry cannot enqueue Venmo');
 select ok((select transactions_cursor='keep' and access_token_ciphertext='v1.bank' from private.plaid_items

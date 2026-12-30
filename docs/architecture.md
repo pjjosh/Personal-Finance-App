@@ -763,7 +763,19 @@ description_contains
 account
 ```
 
-Regex rules are intentionally excluded from the first version.
+### Persistent payment classification (14.7)
+
+The same owner-scoped `category_rules` table supports a category, a cashflow type or both. For each field independently, manual choices win, then active rules ordered by ascending priority, creation time and ID, then existing automatic treatment. The ledger stores `category_rule_id` and `cashflow_rule_id` separately. Existing category-only rules retain their original behavior until edited. Matching uses normalized literal text, with no user-supplied regular expressions.
+
+* Use an original merchant or description for a payment rule. Counterparty text is available only when present in those fields. The editor allows refining a prefilled label to remove varying dates or reference numbers. Never infer a participant from an amount, category, owner note or display override.
+* Combine the text with any channel, Venmo, Zelle or other activity. Optional account and exact absolute minor-unit amount plus currency narrow the match. Provider-only, boilerplate-only and numeric-only conditions are invalid. The existing account-only option can assign just a category.
+* Assigning a flow requires direction. Only debits qualify for Expense and only credits for Income. Adjustment and Transfer are explicit treatments. A Transfer rule never creates a pair. A category-only receipt stays reviewable and eligible for reimbursement. A rule never creates a reimbursement or classifies the unused portion of a split.
+* Only visible active non-investment accounts and posted, nonzero, included transactions qualify for new payment rules. Reconcile pending identity and run transfer detection first. Skip competing or linked transfers, card payments, bank-side wallet funding signals, conflicts, reversals, refunds, investments and active or suspended allocation decisions. Later bank evidence can still suspend an unsafe recovery. A note edit or sync replay retains the treatment of a reimbursed rule expense.
+* A new rule defaults to future imports using the transaction’s original database creation time against `applies_from`. A replay of an older row does not move that boundary. A later edit can retain the start or include earlier transactions. An unrestricted historical rule keeps its historical scope. Disabling or deleting a rule restores the next eligible treatment subject to owner protections.
+* The authenticated `ledger-actions` function binds owner and environment and calls service-only `manage_payment_rule`. It checks the deletion barrier, profile lock, rule version, category and account ownership. Historical creation, edits, disabling and deletion require a preview. The server temporarily stages the draft in a rolled-back subtransaction, projects changes over the union of old and new matches and returns counts plus up to ten recent before/after examples. A digest binds the draft, scope and projected transaction versions. Confirmation recomputes that projection before applying it. A conflict requires a new preview.
+* Preview examples stay in editor memory. Writes recompute affected recurring accounts and the existing monthly and category summaries in the same transaction. Home, Budget and Insights use those canonical results. Ledger invalidation clears related caches. The JSON export includes rule conditions, effective start, assignments and both rule IDs. Existing owner/provider deletion removes the rules and transactions.
+
+For example, an outgoing Zelle description containing a distinctive landlord label can assign **Housing** and **Expense**, optionally limited to a particular checking account and an exact USD amount. An unrelated recipient paying or receiving the same amount stays outside that rule. The owner can preview earlier rent before confirming. Changing the category alone leaves an unresolved payment outside spending.
 
 ---
 
@@ -1939,6 +1951,14 @@ Detect the observed Chase patterns in the existing ledger refresh after pending 
 * Plan a bounded, idempotent payment-channel backfill of existing eligible history; preserve owner edits, unresolved items and original dates. No historical bulk auto-matches or blanket retroactive reclassification of Chase Venmo activity.
 * Document exact one-time manual setup (current plan/cap, deployment/migration preview, verified institution ID, owner approvals, narrow gate, Mac Link, checkpoint, disabling linking, sync/status check, first import). Review the separate deployment and Item approvals from 14.2. Do not repeat linking at acceptance. Obtain approval for any further hosted deployment. Verify no credentials or financial data exposed by logs or screenshots. If availability/fields differ on the first authorized import, report and pause unsupported functionality instead of guessing.
 * **Acceptance:** reviewed CI and actual authorized iPhone smoke test; Venmo appears only when connected and supported, actual financial data syncs without a running Mac, wallet funding isn't double-counted, unmatched items can be reviewed later, reimbursement totals agree across screens and no original record or existing institution has been damaged. Report remaining limitations and deviations from spec.
+
+### 14.7 — Persistent payment classification rules
+
+**Production backend deployed. The iPhone update and owner walkthrough are pending.** Section 14 defines the matching, precedence and preview contract. Transaction details and Activity share the Payment rules editor. Synthetic tests cover three monthly rent payments, reports, recurring evidence, different recipients and currencies, manual overrides, proof of preview, stale changes, transfer precedence, confirmed splits and provider replay.
+
+The approved rollout applied only `20261230000100_payment_rules.sql` and deployed `ledger-actions` v11. Post-deployment checks verified JWT enforcement, service-only rule writes, row-level security, disabled Production linking and no pending migrations. Before and after checks matched for connections, credentials, sync cursors, accounts, transactions, existing rules, budgets, monthly summaries, recurring activity and reimbursement allocations. Deployment created no payment rules and reclassified no transactions.
+
+Follow the [14.7 owner walkthrough](../README.md#iteration-147-payment-rules) after updating the iPhone. Older builds cannot save rules. Applying a rule to earlier payments requires a separate preview and owner confirmation.
 
 ---
 

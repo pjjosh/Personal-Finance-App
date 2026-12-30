@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type { Portion } from './reimbursements';
 import { supabase } from '../lib/supabase';
 import { type ActivityKey, activityRequest, validDates } from './activity';
@@ -48,7 +50,13 @@ export type Rule = {
   rule_type: keyof typeof ruleKinds;
   match_value: string | null;
   account_id: string | null;
-  category_id: string;
+  category_id: string | null;
+  payment_channel: 'venmo' | 'zelle' | 'other' | null;
+  direction: 'incoming' | 'outgoing' | null;
+  amount_minor: string | null;
+  currency_code: string | null;
+  assign_flow: 'expense' | 'income' | 'transfer' | 'adjustment' | null;
+  applies_from: string | null;
   priority: number;
   is_active: boolean;
   updated_at: string;
@@ -140,7 +148,26 @@ export async function getRules(mode: ConnectionMode, signal: AbortSignal, id?: s
     id ? entryById(mode, signal, id) : null,
   ]);
   if (result.error) throw result.error;
-  return { options, accounts: accounts.map((a) => ({ value: a.id, label: a.name })), rules: result.data, source };
+  return { options, accounts: accounts.filter(a => a.type !== 'investment').map((a) => ({ value: a.id, label: a.name })), rules: result.data, source };
+}
+
+const preview = z.object({
+  stamp: z.string().regex(/^[0-9a-f]{64}$/), count: z.number().int().nonnegative(), unchanged: z.number().int().nonnegative(),
+  examples: z.array(z.object({
+    date: z.iso.date(), label: z.string(), amount: z.string().regex(/^-?\d+$/), currency: z.string().regex(/^[A-Z]{3}$/),
+    beforeCategory: z.string().nullable(), afterCategory: z.string().nullable(), beforeFlow: z.string(), afterFlow: z.string(),
+  })).max(10),
+});
+export type RulePreview = z.infer<typeof preview>;
+
+// Keep the preview in the open editor only. The server checks the same
+// proposed changes and transaction versions again on confirmation.
+export async function previewRule(mode: ConnectionMode, rule: Rule | null, data: Record<string, unknown>) {
+  const result = await client().functions.invoke('ledger-actions', {
+    body: { action: 'preview_rule', mode, id: rule?.id ?? null, version: rule?.updated_at ?? null, data },
+  });
+  if (result.error) throw new Error('Preview failed');
+  return preview.parse(result.data?.preview);
 }
 
 export async function saveLedger(mode: ConnectionMode, action: 'allocate' | 'reject_reimbursement' | 'edit' | 'confirm' | 'reject' | 'unlink' | 'save_rule' | 'delete_rule',

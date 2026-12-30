@@ -43,14 +43,23 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
       const body = JSON.parse(String((init as RequestInit)?.body));
       equal(
         path,
-        body.p_action === "save_rule"
-          ? "/rest/v1/rpc/edit_category_rule"
+        body.p_action.endsWith("_rule")
+          ? "/rest/v1/rpc/manage_payment_rule"
           : ["allocate", "reject_reimbursement"].includes(body.p_action)
           ? "/rest/v1/rpc/edit_reimbursements"
           : "/rest/v1/rpc/edit_connected_transaction",
       );
       equal(body.p_user, owner);
       equal(body.p_provider, "plaid_sandbox");
+      if (body.p_action.endsWith("_rule")) {
+        return Promise.resolve(Response.json(
+          !saved
+            ? null
+            : body.p_action === "preview_rule"
+            ? { stamp: "a".repeat(64), count: 3, unchanged: 0, examples: [] }
+            : { saved: true },
+        ));
+      }
       return Promise.resolve(Response.json(saved));
     };
     equal((await send(edit, false)).status, 401);
@@ -76,12 +85,79 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
         data: {
           kind: "merchant_exact",
           term: "Shop",
+          history: false,
+          channel: null,
+          direction: null,
+          flow: null,
+          amount: null,
+          currency: null,
           account: null,
           category: owner,
           priority: 5,
           active: true,
         },
       })).status,
+      200,
+    );
+    const draft = {
+      kind: "description_contains",
+      term: "Example Property",
+      category: owner,
+      priority: 5,
+      active: true,
+      history: true,
+      channel: "zelle",
+      direction: "outgoing",
+      flow: "expense",
+      account: owner,
+      amount: "260000",
+      currency: "USD",
+    };
+    const preview = {
+      ...edit,
+      id: null,
+      version: null,
+      action: "preview_rule",
+      data: draft,
+    };
+    for (
+      const bad of [
+        { term: "Zelle payment to" },
+        { term: "$2600" },
+        { term: "venmo" },
+        { amount: 260000 },
+        { currency: null },
+        { direction: null },
+        { direction: "incoming" },
+        { flow: "reimbursement" },
+        { account: "other" },
+        { channel: "invalid" },
+      ]
+    ) {
+      equal(
+        (await send({ ...preview, data: { ...draft, ...bad } })).status,
+        400,
+      );
+    }
+    equal((await send({ ...preview, action: "save_rule" })).status, 400);
+    const response = await send(preview);
+    equal(response.status, 200);
+    const { stamp, count } = (await response.json()).preview;
+    equal(count, 3);
+    equal(
+      (await send({
+        ...preview,
+        action: "save_rule",
+        data: { ...draft, stamp },
+      })).status,
+      200,
+    );
+    equal(
+      (await send({ ...edit, action: "delete_rule", data: {} })).status,
+      400,
+    );
+    equal(
+      (await send({ ...edit, action: "delete_rule", data: { stamp } })).status,
       200,
     );
     const target = { expense: owner, version: edit.version };
@@ -123,7 +199,7 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
     equal((await send(edit)).status, 409);
     Deno.env.set("PLAID_ENV", "production");
     equal((await send({ ...edit, mode: "production" })).status, 403);
-    equal(calls, 7);
+    equal(calls, 10);
   } finally {
     globalThis.fetch = fetch;
     for (const [key, value] of original) {
