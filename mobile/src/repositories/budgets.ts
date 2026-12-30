@@ -11,6 +11,7 @@ export type BudgetCategory = Breakdown & {
   id: string;
   name: string;
   key: string;
+  archived?: boolean;
   section: BudgetSection | null;
   target: string | null;
   posted: string;

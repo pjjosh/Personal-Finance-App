@@ -14,7 +14,9 @@ type Reader<T> = (mode: ConnectionMode, signal: AbortSignal) => Promise<T>;
 const affected: Record<string, Dataset[]> = {
   budget: ['budget', 'category'],
   recurring: ['upcoming', 'streams', 'stream', 'option', 'insights'],
-  ledger: ['recent', 'activity', 'detail', 'category', 'rules', 'budget', 'upcoming', 'streams', 'stream', 'option', 'insights'],
+  // Creating a label changes the choices, but not the open transaction draft.
+  newCategory: ['catalog', 'rules', 'budget', 'category'],
+  ledger: ['catalog', 'recent', 'activity', 'detail', 'category', 'rules', 'budget', 'upcoming', 'streams', 'stream', 'option', 'insights'],
 };
 
 export class FinanceSession {
@@ -125,7 +127,7 @@ export class FinanceSession {
     ]);
   }
 
-  changed(kind: 'budget' | 'ledger' | 'recurring') {
+  changed(kind: 'newCategory' | 'budget' | 'ledger' | 'recurring') {
     if (this.closed) return;
     const kinds = affected[kind];
     this.client.removeQueries({ predicate: q => q.queryKey[0] === 'data' && kinds.includes(q.queryKey[2] as Dataset) });

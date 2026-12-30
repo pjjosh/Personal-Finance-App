@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { getCategories, type CategoryOption } from './categories';
 import type { Portion } from './reimbursements';
 import { supabase } from '../lib/supabase';
 import { type ActivityKey, activityRequest, validDates } from './activity';
@@ -102,11 +103,11 @@ export async function getActivity(mode: ConnectionMode, signal: AbortSignal, key
   return { rows: data, count };
 }
 
-async function categories(signal: AbortSignal) {
-  const { data, error } = await client().from('categories').select('id,name').order('name')
-    .abortSignal(signal).overrideTypes<{ id: string; name: string }[], { merge: false }>();
-  if (error) throw error;
-  return data.map(({ id, name }) => ({ value: id, label: name }));
+async function categories(mode: ConnectionMode, signal: AbortSignal): Promise<CategoryOption[]> {
+  const data = await getCategories(mode, signal);
+  return data.map(({ id, name, archived_at }) => ({
+    value: id, label: archived_at ? name + ' · Archived' : name, archived: !!archived_at,
+  }));
 }
 
 async function entryById(mode: ConnectionMode, signal: AbortSignal, id: string) {
@@ -118,7 +119,7 @@ async function entryById(mode: ConnectionMode, signal: AbortSignal, id: string) 
 export async function getDetail(mode: ConnectionMode, signal: AbortSignal, id: string) {
   const entry = await entryById(mode, signal, id);
   if (!entry) return null;
-  const options = await categories(signal);
+  const options = await categories(mode, signal);
   let related: Entry[] = [];
   if (entry.transfer_group_id) {
     const { data, error } = await entries(mode).eq('transfer_group_id', entry.transfer_group_id)
@@ -142,7 +143,7 @@ export async function getDetail(mode: ConnectionMode, signal: AbortSignal, id: s
 
 export async function getRules(mode: ConnectionMode, signal: AbortSignal, id?: string) {
   const [options, accounts, result, source] = await Promise.all([
-    categories(signal), getConnectedAccounts(mode, signal),
+    categories(mode, signal), getConnectedAccounts(mode, signal),
     client().from('category_rules').select('*').eq('provider', provider(mode))
       .order('priority').order('created_at').order('id').abortSignal(signal).overrideTypes<Rule[], { merge: false }>(),
     id ? entryById(mode, signal, id) : null,
@@ -153,6 +154,11 @@ export async function getRules(mode: ConnectionMode, signal: AbortSignal, id?: s
 
 const preview = z.object({
   stamp: z.string().regex(/^[0-9a-f]{64}$/), count: z.number().int().nonnegative(), unchanged: z.number().int().nonnegative(),
+  totals: z.array(z.object({
+    currency: z.string().regex(/^[A-Z]{3}$/), entries: z.number().int().positive(),
+    beforeSpending: z.string().regex(/^-?\d+$/), afterSpending: z.string().regex(/^-?\d+$/),
+    beforeIncome: z.string().regex(/^-?\d+$/), afterIncome: z.string().regex(/^-?\d+$/),
+  })),
   examples: z.array(z.object({
     date: z.iso.date(), label: z.string(), amount: z.string().regex(/^-?\d+$/), currency: z.string().regex(/^[A-Z]{3}$/),
     beforeCategory: z.string().nullable(), afterCategory: z.string().nullable(), beforeFlow: z.string(), afterFlow: z.string(),

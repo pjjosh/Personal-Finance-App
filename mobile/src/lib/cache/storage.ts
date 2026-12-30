@@ -7,7 +7,7 @@ import type { ActivityKey } from '../../repositories/activity';
 import type { ConnectionMode } from '../../repositories/connected-accounts';
 
 export type Dataset = 'accounts' | 'account' | 'budget' | 'balance' | 'recent' | 'diagnostics' | 'insights'
-  | 'upcoming' | 'streams' | 'stream' | 'activity' | 'detail' | 'category' | 'rules' | 'option' | 'link';
+  | 'upcoming' | 'streams' | 'stream' | 'activity' | 'detail' | 'category' | 'rules' | 'catalog' | 'option' | 'link';
 export type Key = ActivityKey | readonly [Exclude<Dataset, 'activity'>, ...(string | boolean | number | null)[]];
 export type Snapshot<T> = { data: T; fetchedAt: number };
 const version = 1;

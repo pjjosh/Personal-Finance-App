@@ -14,6 +14,7 @@ export function categoryIcon(category?: string | null): IconName {
   if (/dining|restaurant|food/.test(key)) return 'dining';
   if (/transport|auto|gasoline/.test(key)) return 'transport';
   if (/housing|rent|home|mortgage/.test(key)) return 'home';
+  if (/subscription|software/.test(key)) return 'calendar';
   if (/utilit|internet|phone/.test(key)) return 'utilities';
   if (/income|paycheck/.test(key)) return 'income';
   if (/invest/.test(key)) return 'budget';

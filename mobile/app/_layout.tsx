@@ -40,6 +40,7 @@ function AppNavigation() {
               <Stack.Screen name="recurring" />
               <Stack.Screen name="recurring-stream/[id]" />
               <Stack.Screen name="category-rules" />
+              <Stack.Screen name="categories" />
               <Stack.Screen name="connect/index" />
             </Stack.Protected>
             <Stack.Protected guard={!session}>

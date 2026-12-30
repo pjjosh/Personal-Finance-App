@@ -48,7 +48,8 @@ export function CategoryRulesScreen() {
           <Text style={styles.body}>{[data.options.find(o => o.value === rule.category_id)?.label,
             rule.assign_flow].filter(Boolean).join(' · ')}</Text>
           <Text style={styles.muted}>Priority {rule.priority} · {rule.applies_from ? 'From first save' : 'Includes history'}
-            {rule.is_active ? '' : ' · Disabled'}</Text>
+            {!rule.is_active ? ' · Disabled' : data.options.some(o => o.value === rule.category_id && o.archived)
+              ? ' · Paused for new imports' : ''}</Text>
           <Action disabled={readOnly} label="Edit rule" onPress={() => setEditing(rule)} />
         </Card>)}
       </>)}
@@ -84,8 +85,10 @@ function RuleEditor({ data, rule, mode, close }: {
   const [direction, setDirection] = useState<string>(rule?.direction ??
     (source ? source.amount.startsWith('-') ? 'outgoing' : 'incoming' : ''));
   const [account, setAccount] = useState(rule?.account_id ?? (peer ? source.account_id : '') ?? '');
-  const [category, setCategory] = useState(rule?.category_id ??
-    (source?.category_source === 'fallback' ? '' : source?.category_id) ?? '');
+  const available = data.options.filter(o => !o.archived);
+  const suggested = source?.category_source === 'fallback' ? undefined : available.find(o => o.value === source?.category_id);
+  const [category, setCategory] = useState(rule?.category_id ?? suggested?.value ?? '');
+  const archived = data.options.find(o => o.archived && o.value === category);
   const [flow, setFlow] = useState<string>(rule?.assign_flow ?? '');
   const [currency, setCurrency] = useState(rule?.currency_code ?? source?.currency ?? 'USD');
   const [exact, setExact] = useState(!!rule?.amount_minor);
@@ -103,7 +106,7 @@ function RuleEditor({ data, rule, mode, close }: {
   const specific = term.toLowerCase().split(/[^\p{L}\p{N}]+/u).some(word =>
     word.length >= 2 && /\p{L}/u.test(word) && !'venmo'.includes(word) && !'zelle'.includes(word) &&
     !'plaid chase schwab fidelity bank payment payments to from for transfer received sent debit credit online purchase transaction ach p2p usd'.split(' ').includes(word));
-  const valid = /^\d{1,4}$/.test(priority) && (accountOnly ? category && account :
+  const valid = !(archived && active) && /^\d{1,4}$/.test(priority) && (accountOnly ? category && account :
     specific && term.trim().length <= 160 && (category || flow) && (!flow || direction) &&
     (!limit || (minor && minor !== '0')));
   const needsPreview = history || !!rule;
@@ -141,6 +144,12 @@ function RuleEditor({ data, rule, mode, close }: {
       <Text accessibilityRole="header" style={styles.sectionTitle}>{remove ? 'Delete rule?' : 'Review changes'}</Text>
       <Text style={styles.body}>{result.count} existing transactions would change · {result.unchanged} unchanged</Text>
       <Text style={styles.muted}>Protected payments and higher priority matches can stay unchanged. Check the recipient and dates before confirming.</Text>
+      {result.totals.length > 0 && <Text style={styles.inputLabel}>Totals for changed transactions</Text>}
+      {result.totals.map(t => <View key={t.currency}>
+        <Text style={styles.inputLabel}>{t.currency} · {t.entries} {t.entries === 1 ? 'transaction' : 'transactions'}</Text>
+        <Text style={styles.body}>Spending {formatBalance(t.beforeSpending, t.currency)} → {formatBalance(t.afterSpending, t.currency)}</Text>
+        <Text style={styles.body}>Income {formatBalance(t.beforeIncome, t.currency)} → {formatBalance(t.afterIncome, t.currency)}</Text>
+      </View>)}
       {result.examples.map((row, i) => <View key={i}>
         <Text style={styles.inputLabel}>{row.label}</Text>
         <Text style={styles.body}>{row.date} · {formatBalance(row.amount, row.currency)}</Text>
@@ -188,8 +197,9 @@ function RuleEditor({ data, rule, mode, close }: {
       </>}
     </Card>
     <Card>
-      <ChoiceList disabled={busy} label="Assign category" options={accountOnly ? data.options :
-        [{ value: '', label: 'Keep automatic category' }, ...data.options]} selected={category} onSelect={setCategory} />
+      {archived && <Text style={styles.muted}>{archived.label}. Choose another category, disable this rule or restore the category in Settings.</Text>}
+      <ChoiceList disabled={busy} label="Assign category" options={accountOnly ? available :
+        [{ value: '', label: 'Keep automatic category' }, ...available]} selected={category} onSelect={setCategory} />
       {!accountOnly && (direction ? <ChoiceList disabled={busy} label="Cashflow type"
         options={flows.filter(f => f.value !== (direction === 'outgoing' ? 'income' : 'expense'))} selected={flow} onSelect={setFlow} />
         : <Text style={styles.muted}>Choose a direction to assign a cashflow type.</Text>)}

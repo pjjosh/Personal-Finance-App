@@ -47,7 +47,7 @@ function TransactionFeed({ initialAccount, initialReview }: { initialAccount: st
   const [filters, setFilters] = useState({ ...allActivity, account: initialAccount, review: initialReview });
   const { account, category, status, transfers, from, to, review } = filters;
   const accountOptions = accounts.data?.map(a => ({ value: a.id, label: a.name })) ?? [];
-  const categoryOptions = budget.data?.categories.map(c => ({ value: c.id, label: c.name })) ?? [];
+  const categoryOptions = budget.data?.categories.map(c => ({ value: c.id, label: c.archived ? c.name + ' · Archived' : c.name })) ?? [];
   const selectedAccount = accountOptions.find(option => option.value === account);
   const selectedCategory = budget.data?.categories.find(c => c.id === category);
   const budgetCurrency = budgetOnly ? budget.data?.currency : '';

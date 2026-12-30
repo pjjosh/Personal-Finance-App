@@ -1,3 +1,4 @@
+import type { CategoryOption } from '../../repositories/categories';
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 
@@ -19,7 +20,7 @@ type Draft = {
   label?: string; capacity?: string;
 };
 type Props = {
-  entry: Entry; options: { value: string; label: string }[]; mode: ConnectionMode;
+  entry: Entry; options: CategoryOption[]; mode: ConnectionMode;
   reload: () => void; readOnly: boolean; possibleTransfer: boolean;
   editing: boolean; setEditing: (value: boolean) => void;
 };
@@ -161,8 +162,11 @@ export function ReimbursementEditor({ entry, options, mode, reload, readOnly, po
       {lines.map((line, index) => <Card key={index}>
         <Text style={styles.body}>{line.label ?? labels[line.kind]}</Text>
         {line.kind === 'category_only' && <ChoiceList label="Offset category" selected={line.category ?? ''}
-          options={options} disabled={busy} onSelect={category => change(index, { category })} />}
-        <Input accessibilityLabel={'Amount ' + (index + 1)} value={line.input} editable={!busy}
+          options={options.filter(o => !o.archived || o.value === line.category)} disabled={busy} onSelect={category => change(index, { category })} />}
+        {options.some(o => o.archived && o.value === line.category) &&
+          <Text style={styles.muted}>Keep this archived offset, choose an active category or remove the portion.</Text>}
+        <Input accessibilityLabel={'Amount ' + (index + 1)} value={line.input}
+          editable={!busy && !options.some(o => o.archived && o.value === line.category)}
           onChangeText={input => change(index, { input })} keyboardType="decimal-pad" maxLength={24} />
         <Action label="Remove portion" disabled={busy} onPress={() => setLines(lines.filter((_, i) => i !== index))} />
       </Card>)}

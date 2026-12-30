@@ -100,6 +100,16 @@ function validRule(data: JsonObject) {
 
 function validData(action: string, data: JsonObject) {
   switch (action) {
+    case "create_category":
+    case "rename_category":
+      return Object.keys(data).length === 1 &&
+        typeof data.name === "string" && !!data.name.trim() &&
+        !/\p{Cc}/u.test(data.name) &&
+        Array.from(data.name.normalize().trim().replace(/\s+/gu, " ")).length <=
+          60;
+    case "archive_category":
+    case "restore_category":
+      return Object.keys(data).length === 0;
     case "allocate":
       return typeof data.currency === "string" &&
         /^[A-Z]{3}$/.test(data.currency) &&
@@ -140,17 +150,19 @@ export const handler = serve(async (request) => {
   const user = await authenticatedUser(request);
   checkOwner(user);
   const { action, id, version, data, mode } = await jsonBody(request);
+  const creating = id === null && version === null;
   if (
     mode !== environment() || typeof action !== "string" ||
-    !((action === "save_rule" || action === "preview_rule") && id === null &&
-        version === null ||
-      isUuid(id) && validVersion(version)) ||
+    !(creating
+      ? ["save_rule", "preview_rule", "create_category"].includes(action)
+      : action !== "create_category" && isUuid(id) && validVersion(version)) ||
     !data || typeof data !== "object" || Array.isArray(data) ||
     !validData(action, data as JsonObject)
   ) {
     throw new RequestError(400, "invalid_request");
   }
   const rule = ["preview_rule", "save_rule", "delete_rule"].includes(action);
+  const category = action.endsWith("_category");
   const fields = data as JsonObject;
   if (
     (action === "preview_rule" && fields.remove === true && id === null) ||
@@ -161,7 +173,9 @@ export const handler = serve(async (request) => {
     throw new RequestError(400, "invalid_request");
   }
   const saved = await rpc(
-    rule
+    category
+      ? "manage_category"
+      : rule
       ? "manage_payment_rule"
       : action === "allocate" || action === "reject_reimbursement"
       ? "edit_reimbursements"
@@ -175,6 +189,16 @@ export const handler = serve(async (request) => {
       p_data: data,
     },
   );
+  if (category) {
+    const item = saved as JsonObject | null;
+    if (item?.duplicate === true) {
+      throw new RequestError(409, "duplicate_category");
+    }
+    if (!item || !isUuid(item.id) || typeof item.name !== "string") {
+      throw new RequestError(409, "refresh_required");
+    }
+    return { category: { id: item.id, name: item.name } };
+  }
   if (rule && saved && typeof saved === "object") {
     const result = saved as JsonObject;
     if (action === "preview_rule" && typeof result.stamp === "string") {

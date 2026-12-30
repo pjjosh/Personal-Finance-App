@@ -10,6 +10,8 @@ import { useConnectedData } from '../connect/use-connected-data';
 import { TransactionRecurring } from '../recurring/RecurringEditor';
 import { IconTile, ListRow } from '../../components/ListRow';
 import { dateLabel } from '../net-worth/model';
+import type { CategoryOption } from '../../repositories/categories';
+import { CategoryForm } from './CategoriesScreen';
 import { ReimbursementEditor } from './ReimbursementEditor';
 import { EntryRow, entryIcon, flowLabel, signedAmount } from './EntryRow';
 import { CacheNotice, Action, Amount, Card, ChoiceList, LoadingState, LinkText, Screen, Section, Input, Toggle } from '../../components/ui';
@@ -70,6 +72,9 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
   const initialCategory = entry.category_source === 'manual' ? entry.category_id ?? '' : '';
   const initialFlow = entry.cashflow_source === 'manual' ? entry.flow : 'auto';
   const [category, setCategory] = useState(initialCategory);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<CategoryOption[]>([]);
+  const choices = [...options, ...created.filter(c => !options.some(o => o.value === c.value))];
   const [flow, setFlow] = useState(initialFlow);
   const [merchant, setMerchant] = useState(entry.override ?? '');
   const [note, setNote] = useState(entry.note ?? '');
@@ -124,7 +129,7 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
         href={{ pathname: '/category-rules', params: { source: entry.id } }} />}
     </View>
   </>;
-  const allocation = <ReimbursementEditor key="payment" entry={entry} options={options} mode={mode} reload={reload}
+  const allocation = <ReimbursementEditor key="payment" entry={entry} options={choices} mode={mode} reload={reload}
     readOnly={readOnly || busy} possibleTransfer={related.length > 0} editing={assigning} setEditing={setAssigning} />;
   if (assigning) return <>
     {allocation}
@@ -137,6 +142,14 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
     {allocation}
     {summary}
   </>;
+  if (creating) return <Card>
+    <CategoryForm item={null} mode={mode} inline cancel={() => setCreating(false)} saved={option => {
+      setCreated(previous => [...previous, option]);
+      setCategory(option.value);
+      setCreating(false);
+      reload();
+    }} />
+  </Card>;
   return <>
     {!editing && allocation}
     {!editing && summary}
@@ -164,7 +177,8 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
     {editing ? <Section title="Edit transaction">
       <Card>
         <ChoiceList disabled={busy} label="Category" selected={category} onSelect={setCategory}
-          options={[{ value: '', label: 'Automatic' }, ...options]} />
+          options={[{ value: '', label: 'Automatic' }, ...choices.filter(o => !o.archived || o.value === initialCategory)]} />
+        <Action disabled={busy} label="New category" onPress={() => setCreating(true)} />
         {!entry.transfer_group_id && <ChoiceList disabled={busy} label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
         {!!entry.portions?.length && (flow !== initialFlow || excluded) &&
           <Text style={styles.muted}>Changing treatment or excluding this entry can suspend linked reimbursements.</Text>}

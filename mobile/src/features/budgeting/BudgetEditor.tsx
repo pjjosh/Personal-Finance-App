@@ -59,17 +59,17 @@ export function BudgetEditor({ report, busy, readOnly, onSave, onCancel, onDelet
     const amount = parseTarget(line.value, report.currency);
     return sum === undefined || amount === null ? undefined : sum + BigInt(amount);
   }, 0n);
-  const available = report.categories.filter((c) => !draft[c.id] && c.key !== 'income');
+  const available = report.categories.filter((c) => !draft[c.id] && !c.archived && c.key !== 'income');
   return <Section title={report.version ? 'Edit budget' : 'Create budget'}>
     <Text style={styles.muted}>Set monthly targets in {report.currency}. Enter zero to keep a category with no allocation.</Text>
-    {report.categories.map(({ id, name }) => {
+    {report.categories.map(({ id, name, archived }) => {
       const line = draft[id];
       if (!line) return null;
       return <Card key={id}>
         <View style={stack ? styles.section : styles.brandedHeading}>
           <View style={[styles.brandedHeading, !stack && { flex: 1 }]}>
             <IconTile name={categoryIcon(name)} />
-            <Text style={[styles.inputLabel, { flexShrink: 1 }]}>{name}</Text>
+            <Text style={[styles.inputLabel, { flexShrink: 1 }]}>{name}{archived && ' · Archived'}</Text>
           </View>
           <Input value={line.value} onChangeText={(value) => update(id, { ...line, value })}
             accessibilityLabel={name + ' target'} accessibilityHint={'Amount in ' + report.currency}

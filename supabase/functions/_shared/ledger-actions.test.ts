@@ -41,6 +41,19 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
       }
       calls++;
       const body = JSON.parse(String((init as RequestInit)?.body));
+      if (body.p_action.endsWith("_category")) {
+        equal(path, "/rest/v1/rpc/manage_category");
+        equal(body.p_user, owner);
+        equal(body.p_provider, "plaid_sandbox");
+        if (!saved) return Promise.resolve(Response.json(null));
+        return Promise.resolve(
+          Response.json(
+            body.p_data.name === "Taken"
+              ? { duplicate: true }
+              : { id: owner, name: "Books", user_id: owner },
+          ),
+        );
+      }
       equal(
         path,
         body.p_action.endsWith("_rule")
@@ -53,10 +66,14 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
       equal(body.p_provider, "plaid_sandbox");
       if (body.p_action.endsWith("_rule")) {
         return Promise.resolve(Response.json(
-          !saved
-            ? null
-            : body.p_action === "preview_rule"
-            ? { stamp: "a".repeat(64), count: 3, unchanged: 0, examples: [] }
+          !saved ? null : body.p_action === "preview_rule"
+            ? {
+              stamp: "a".repeat(64),
+              count: 3,
+              unchanged: 0,
+              totals: [{ currency: "USD", afterSpending: "780000" }],
+              examples: [],
+            }
             : { saved: true },
         ));
       }
@@ -142,7 +159,8 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
     equal((await send({ ...preview, action: "save_rule" })).status, 400);
     const response = await send(preview);
     equal(response.status, 200);
-    const { stamp, count } = (await response.json()).preview;
+    const { stamp, count, totals } = (await response.json()).preview;
+    equal(totals[0].afterSpending, "780000");
     equal(count, 3);
     equal(
       (await send({
@@ -194,12 +212,47 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
         .status,
       200,
     );
+    const create = {
+      ...edit,
+      id: null,
+      version: null,
+      action: "create_category",
+      data: { name: "Books" },
+    };
+    const rename = { ...edit, action: "rename_category", data: create.data };
+    for (
+      const bad of [
+        { ...create, id: owner, version: edit.version },
+        { ...create, action: "rename_category" },
+        { ...create, action: "archive_category", data: {} },
+        { ...create, data: { name: "Books", category_key: "income" } },
+        { ...rename, version: null },
+        { ...rename, action: "restore_category" },
+        ...[null, 123, "   ", "abc\nxyz", "x".repeat(61)].map((name) => ({
+          ...rename,
+          data: { name },
+        })),
+      ]
+    ) equal((await send(bad)).status, 400);
+    equal((await send(create, false)).status, 401);
+    const category = (await (await send(create)).json()).category;
+    equal(category.id, owner);
+    equal(category.user_id, undefined);
+    equal((await send(rename)).status, 200);
+    for (const action of ["archive_category", "restore_category"]) {
+      equal((await send({ ...edit, action, data: {} })).status, 200);
+    }
+    const duplicate = await send({ ...create, data: { name: "Taken" } });
+    equal(duplicate.status, 409);
+    equal((await duplicate.json()).code, "duplicate_category");
     saved = false;
+    equal((await send(rename)).status, 409);
     equal((await allocate([part])).status, 409);
     equal((await send(edit)).status, 409);
     Deno.env.set("PLAID_ENV", "production");
     equal((await send({ ...edit, mode: "production" })).status, 403);
-    equal(calls, 10);
+    equal((await send({ ...create, mode: "production" })).status, 403);
+    equal(calls, 16);
   } finally {
     globalThis.fetch = fetch;
     for (const [key, value] of original) {

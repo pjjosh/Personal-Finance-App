@@ -14,9 +14,35 @@ The [one-time connection and first import](docs/venmo.md) are complete. Keep new
 
 The [shared reimbursement workflow](docs/venmo.md#shared-venmo-and-zelle-rollout) is deployed and historical tagging is complete. Chase supplies Zelle through its existing bank feed. No additional connection is needed. In **Activity → Needs review**, open a posted incoming Venmo or Zelle payment and choose **Assign payment** to split it across expenses or categories. Review possible transfers first. Use **Edit transaction** for an outgoing shared expense, genuine income or an internal transfer. Unassigned amounts stay in review.
 
+## Iteration 14.8 categories and automation
+
+**Production backend deployed. The iPhone update and owner walkthrough are pending.** The migration added Subscriptions & Software and `ledger-actions` v12 is active. For the linked Production project, start with step 3 of [rollout and acceptance](#rollout-and-acceptance).
+
+### Manage your categories
+
+* Open **Settings → Manage Categories**. Select **New category** or tap an existing name to rename or archive it. Tap an archived name to restore it. **Income** and **Uncategorized** are protected. Names are unique across active and archived categories, ignoring case and repeated spaces. The limit is 60 characters.
+* In **Activity → Edit transaction**, select **New category** to create and select a category without losing the draft. Creating the category saves it immediately. **Save changes** separately to apply it to this transaction. For a payment in review, choose the appropriate cashflow type as well.
+* Renaming updates the displayed name across past months. Archiving keeps the original targets, transactions, offsets and historical filters. It hides the category from new assignments and skips it when copying a budget. Rules targeting it pause for new imports. Restoring resumes them without reclassifying payments imported during the pause.
+* Use active categories in **Budget**, **Activity** filters, payment rules and **Assign payment → Add unlinked reimbursement**. A linked reimbursement follows its original expense. Creating a category never confirms an allocation.
+
+### Automate future payments
+
+Open a posted transaction and tap **Create rule from transaction**. Check the original text and direction. For example, match the exact merchant OpenAI and choose **Subscriptions & Software** and **Expense**, or match Spotify and choose **Entertainment** and **Expense**. For [Zelle rent](#iteration-147-payment-rules), use the distinctive recipient text. Narrow by channel, account or exact amount and currency as appropriate. The migration creates no rules.
+
+Leave **Include earlier transactions** off for future imports. For an intentional historical change, enable it and tap **Preview changes**. The preview shows the count, up to ten recent examples and spending and income before and after for **all changed payments**, grouped by currency. A category change can move spending between budgets while overall spending stays the same. Review the scope before confirming. Back out to leave history unchanged.
+
+Use **Activity → Manage payment rules → Edit rule** to change matching, adjust priority (lower numbers win), disable or delete a rule. Preview and confirm these changes separately. Manual decisions, transfers and confirmed allocations retain their protections.
+
+### Rollout and acceptance
+
+1. From a backend current through 14.7, verify the Release project and disabled linking. Run `npx --yes supabase@3.5.0 db push --remote --dry-run --skip-vault`. Expect only `20261230000200_custom_categories.sql`. Check for category name conflicts before deployment. Resolve any conflict with the owner.
+2. With explicit approval, apply the migration via `db push --remote --skip-vault` and deploy only `functions deploy ledger-actions --use-api`. Verify JWT checks, owner-only reads, service-only writes, one new default per owner, unchanged previous IDs and financial records, and disabled linking. No worker update, relink, reset, seed or history pass is required.
+3. After deployment, connect and unlock the paired iPhone. Run `nvm use` and `node scripts/install-iphone.mjs` from the repository root for an [in-place update](#install-the-independent-iphone-release). No new native modules or signing changes are required.
+4. Check Settings, transaction choices, filters, Budget and allocation choices in light and dark modes, with large text and VoiceOver. Check offline read-only behavior and reconnect. Preview a genuine rule and return without saving. Create only categories and rules you actually want. After an intentional save, compare the same month across Activity, Home, Budget, Insights and recurring payments, then check the next eligible import.
+
 ## Iteration 14.7 payment rules
 
-**Production backend deployed. The iPhone update is pending.** The database is current and `ledger-actions` v11 is active with JWT verification enabled. Older builds cannot save rules. Connect and unlock the paired iPhone, then run `nvm use` and `node scripts/install-iphone.mjs` from the repository root for an [in-place update](#install-the-independent-iphone-release). Deployment and installation leave your existing classifications unchanged.
+**Complete.** The original rollout used `ledger-actions` v11. Builds older than 14.7 cannot save rules.
 
 1. Open the original outgoing rent transaction and choose **Create rule from transaction**. For a Zelle payment, check **Zelle**, **Outgoing** and the correct account.
 2. Under **Description contains**, keep a distinctive recipient name or phrase that repeats each month. Remove changing reference numbers. Optionally enable **Match exact amount** if rent is fixed. An amount or payment provider alone cannot identify rent.

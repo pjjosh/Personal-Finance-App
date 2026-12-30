@@ -736,6 +736,15 @@ Provider updates must never overwrite an explicit user category.
 
 ---
 
+## Category lifecycle (14.8.1)
+
+`public.categories` remains the owner-wide catalog, shared across environments. Transactions, budget lines, rules and unlinked offsets continue to reference stable IDs. Provider mappings use immutable keys. Custom keys use a generated UUID independent of the display label. Auth provisioning and the migration add `subscriptions_software` (Subscriptions & Software) for future and existing owners respectively. Repeated provisioning preserves renames. No default rule or financial history update runs at installation.
+
+* Settings and the transaction editor use the same authenticated `ledger-actions` endpoint. Reads use caller RLS. The service-only `manage_category` function checks the profile lock, deletion barriers and expected version. It supports creation, rename, archive and restore. There is no hard-delete action. Income and Uncategorized are protected by key. The server normalizes Unicode and spaces, rejects blank, control-character and overlong names, and enforces case-insensitive uniqueness per owner across active and archived names.
+* The current name follows the ID through Activity, budgets, recurring transaction details, Insights and reimbursements. A rename leaves all amounts and links intact. Reports and filters include archived rows. Existing targets and unchanged offsets can be retained. New manual assignments, unlinked offsets, rules and budget targets require active categories. Copying a plan omits archived lines and refuses an empty copy. A linked offset always follows the original expense.
+* Archiving records a timestamp and pauses both assignments of a targeted rule and any provider mapping for later imports. Earlier imports keep their classification on replay. Restoration records the closed interval in `paused_imports` and resumes future matching. Eligibility uses the original database creation time. A routine replay cannot retroactively fill a closed gap. A subsequent explicit preview and confirmation can include it. No archive or restore rewrites a transaction, rule, allocation or target.
+* Online mutations invalidate the encrypted owner cache and in-memory queries. Category creation inside a draft reloads choices and invalidates the catalog, rule and budget views while preserving the unsaved transaction. Other category and rule changes use ledger invalidation, including recurring, recent activity and Insights. Offline snapshots are read-only. The JSON export includes category lifecycle metadata.
+
 ## Category rules
 
 Example:
@@ -776,6 +785,12 @@ The same owner-scoped `category_rules` table supports a category, a cashflow typ
 * Preview examples stay in editor memory. Writes recompute affected recurring accounts and the existing monthly and category summaries in the same transaction. Home, Budget and Insights use those canonical results. Ledger invalidation clears related caches. The JSON export includes rule conditions, effective start, assignments and both rule IDs. Existing owner/provider deletion removes the rules and transactions.
 
 For example, an outgoing Zelle description containing a distinctive landlord label can assign **Housing** and **Expense**, optionally limited to a particular checking account and an exact USD amount. An unrelated recipient paying or receiving the same amount stays outside that rule. The owner can preview earlier rent before confirming. Changing the category alone leaves an unresolved payment outside spending.
+
+### Classification automation (14.8.2)
+
+Reuse the 14.7 editor, rule table, ordered matching, eligibility checks, sync pipeline and confirmation digest. The preview now groups the full projected change set by currency and sums net expense and income contributions before and after in exact minor-unit strings. It includes all affected posted movements even when the examples are capped at ten. Each total covers just the changed subset. Category-only moves can leave overall spending unchanged. Recheck versions and projection before commit. The mobile editor keeps previews in memory only.
+
+An exact outgoing merchant rule can set OpenAI to Subscriptions & Software or Spotify to Entertainment and assign Expense. Those are examples for the owner to configure. Channel or amount alone cannot classify an expense. Reimbursement suggestions always require an explicit owner decision.
 
 ---
 
@@ -1954,11 +1969,19 @@ Detect the observed Chase patterns in the existing ledger refresh after pending 
 
 ### 14.7 — Persistent payment classification rules
 
-**Production backend deployed. The iPhone update and owner walkthrough are pending.** Section 14 defines the matching, precedence and preview contract. Transaction details and Activity share the Payment rules editor. Synthetic tests cover three monthly rent payments, reports, recurring evidence, different recipients and currencies, manual overrides, proof of preview, stale changes, transfer precedence, confirmed splits and provider replay.
+**Complete.** Section 14 defines the matching, precedence and preview contract. Transaction details and Activity share the Payment rules editor. Synthetic tests cover three monthly rent payments, reports, recurring evidence, different recipients and currencies, manual overrides, proof of preview, stale changes, transfer precedence, confirmed splits and provider replay.
 
 The approved rollout applied only `20261230000100_payment_rules.sql` and deployed `ledger-actions` v11. Post-deployment checks verified JWT enforcement, service-only rule writes, row-level security, disabled Production linking and no pending migrations. Before and after checks matched for connections, credentials, sync cursors, accounts, transactions, existing rules, budgets, monthly summaries, recurring activity and reimbursement allocations. Deployment created no payment rules and reclassified no transactions.
 
 Follow the [14.7 owner walkthrough](../README.md#iteration-147-payment-rules) after updating the iPhone. Older builds cannot save rules. Applying a rule to earlier payments requires a separate preview and owner confirmation.
+
+### 14.8 — Custom categories and classification automation
+
+**Production backend deployed. The iPhone update and owner walkthrough are pending.** The approved rollout applied only `20261230000200_custom_categories.sql` and deployed `ledger-actions` v12. The database is current. Post-deployment checks verified JWT enforcement, caller RLS, restricted category writes, disabled Production linking and one active Subscriptions & Software default for the existing owner.
+
+Before and after checks matched for all prior category IDs, keys and names, transactions, rules, budgets, monthly summaries, allocations, recurring data, accounts, connections, credentials and sync cursors. Deployment applied no historical changes. Follow the [rollout and acceptance walkthrough](../README.md#rollout-and-acceptance) from the iPhone update onward. Historical changes require a separate owner decision.
+
+Synthetic coverage includes owner isolation, provisioning, name collisions, stale writes, protected categories, archived periods on sync replay, budget associations, allocations, merchant rules, recurring Zelle rent, exact multi-currency previews, cache invalidation and draft recovery.
 
 ---
 

@@ -56,7 +56,8 @@ export function SettingsScreen() {
       <AppText accessibilityRole="header" variant="sectionTitle">Account &amp; sync</AppText>
       <ListRow icon="sync" title="Connections &amp; sync" href="/sync-status" divider
         subtitle={sync.healthy ? sync.detail : sync.title} />
-      <ListRow icon="calendar" title="Recurring payments" subtitle="Bills and subscriptions" href="/recurring" />
+      <ListRow icon="calendar" title="Recurring payments" subtitle="Bills and subscriptions" href="/recurring" divider />
+      <ListRow icon="target" title="Manage Categories" subtitle="Create, rename and archive categories" href="/categories" />
     </View>
     <View>
       <AppText accessibilityRole="header" variant="sectionTitle">Appearance</AppText>

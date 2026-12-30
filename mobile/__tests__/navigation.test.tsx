@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import tokens from '../src/theme/tokens.json';
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import { type Category, changeCategory, DuplicateCategory, getCategories } from '../src/repositories/categories';
 import { getExpenseOptions } from '../src/repositories/reimbursements';
 import { getDiagnostics } from '../src/repositories/sync';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
@@ -64,6 +65,10 @@ const december: BudgetMonth = {
   categories: [{ id: 'dining', key: 'dining', name: 'Dining', section: null, target: null,
     posted: '0', pending: '1234', remaining: null, progress: null, entries: 1 }],
 };
+
+jest.mock('../src/repositories/categories', () => ({
+  ...jest.requireActual('../src/repositories/categories'), getCategories: jest.fn(), changeCategory: jest.fn(),
+}));
 
 jest.mock('../src/repositories/ledger', () => ({
   ...jest.requireActual('../src/repositories/ledger'),
@@ -1126,7 +1131,8 @@ test('canceling cache removal leaves local and server data alone', async () => {
 test.each(['zelle', 'venmo'])('%s uses shared manual assignment and keeps an exact draft on conflict', async channel => {
   const entry = { ...connected, pending: false, flow: 'adjustment', amount: '4000', unresolved_minor: '4000',
     payment_channel: channel, review: true, cashflow_source: channel === 'zelle' ? 'zelle_review' : 'wallet_review' };
-  jest.mocked(getDetail).mockResolvedValue({ entry, related: [], options });
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [], options: [...options,
+    { value: 'custom', label: 'Group meals' }, { value: 'old', label: 'Old category', archived: true }] });
   jest.mocked(getExpenseOptions).mockResolvedValueOnce([]).mockResolvedValue([{
     id: 'dinner', version: 'before', merchant: 'Group dinner', date: '2026-09-02', category: 'Dining',
     amount: '16000', capacity: '8000', score: 0, reasons: [], ambiguous: false,
@@ -1141,14 +1147,15 @@ test.each(['zelle', 'venmo'])('%s uses shared manual assignment and keeps an exa
   await fireEvent.press(await screen.findByText('Add expense'));
   await fireEvent.changeText(screen.getByLabelText('Amount 1'), '25.01');
   await fireEvent.press(screen.getByText('Add unlinked reimbursement'));
-  await fireEvent.press(screen.getByRole('button', { name: 'Dining' }));
+  expect(screen.queryByText('Old category')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Group meals' }));
   await fireEvent.changeText(screen.getByLabelText('Amount 2'), '10');
   expect(screen.getByText('$4.99 left for review')).toBeVisible();
   await fireEvent.press(screen.getByText('Confirm allocation'));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(saveLedger).toHaveBeenCalledWith('sandbox', 'allocate', entry, { currency: 'USD', lines: [
     { kind: 'linked_expense', amount: '2501', expense: 'dinner', version: 'before' },
-    { kind: 'category_only', amount: '1000', category: 'dining' },
+    { kind: 'category_only', amount: '1000', category: 'custom' },
   ] });
   expect(screen.getByDisplayValue('25.01')).toBeVisible();
   await fireEvent.press(screen.getByText('Undo draft changes'));
@@ -1197,7 +1204,8 @@ test('Zelle rent rule previews Housing spending, protects stale edits and saves 
     category_source: 'fallback', cashflow_source: 'zelle_review', flow: 'adjustment' };
   jest.mocked(getRules).mockResolvedValue({ options: [...options, { value: 'home', label: 'Housing' }],
     accounts: [{ value: source.account_id, label: 'Checking' }], rules: [], source });
-  jest.mocked(previewRule).mockResolvedValue({ count: 3, unchanged: 1, stamp: 'a'.repeat(64), examples: [{
+  jest.mocked(previewRule).mockResolvedValue({ count: 3, unchanged: 1, stamp: 'a'.repeat(64),
+    totals: [{ currency: 'USD', entries: 3, beforeSpending: '0', afterSpending: '780000', beforeIncome: '0', afterIncome: '0' }], examples: [{
     date: source.date, amount: source.amount, currency: 'USD', label: 'Example Property',
     beforeCategory: 'Uncategorized', afterCategory: 'Housing', beforeFlow: 'adjustment', afterFlow: 'expense',
   }] });
@@ -1221,6 +1229,7 @@ test('Zelle rent rule previews Housing spending, protects stale edits and saves 
   expect(previewRule).toHaveBeenCalledWith('sandbox', null, fields);
   expect(saveLedger).not.toHaveBeenCalled();
   expect(await screen.findByText(/3 existing transactions would change/)).toBeVisible();
+  expect(screen.getByText('Spending $0.00 → $7,800.00')).toBeVisible();
   expect(screen.getByText(/Housing · expense/)).toBeVisible();
   await fireEvent.press(screen.getByText('Confirm and save rule'));
   expect(await screen.findByRole('alert')).toBeVisible();
@@ -1229,4 +1238,110 @@ test('Zelle rent rule previews Housing spending, protects stale edits and saves 
   await fireEvent.press(await screen.findByText('Confirm and save rule'));
   expect(saveLedger).toHaveBeenCalledWith('sandbox', 'save_rule', null, { ...fields, stamp: 'a'.repeat(64) });
   expect(await screen.findByText('Rules updated.')).toBeVisible();
+});
+
+const books: Category = { id: 'books', category_key: 'custom_books', name: 'Books', archived_at: null, updated_at: 'v1' };
+
+test('Settings manages a shared category, protects system rows and retries duplicate names', async () => {
+  const system = { ...books, id: 'income', name: 'Income', category_key: 'income' };
+  jest.mocked(getCategories).mockResolvedValue([system]);
+  jest.mocked(changeCategory).mockRejectedValueOnce(new DuplicateCategory()).mockResolvedValue(books);
+  await renderRouter('./app', { initialUrl: '/settings' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await userEvent.setup().press(await screen.findByText('Manage Categories'));
+  expect(await screen.findByText('System category')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Income/ })).toBeNull();
+  await fireEvent.press(screen.getByText('New category'));
+  expect(screen.getByRole('button', { name: 'Create category' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('Category name'), ' Income ');
+  await fireEvent.press(screen.getByText('Create category'));
+  expect(await screen.findByText(/already in use/)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Category name'), ' Books ');
+  jest.mocked(getCategories).mockResolvedValue([system, books]);
+  await fireEvent.press(screen.getByText('Create category'));
+  expect(changeCategory).toHaveBeenCalledWith('sandbox', 'create_category', null, 'Books');
+  await fireEvent.press(await screen.findByText('Books'));
+  await fireEvent.changeText(screen.getByLabelText('Category name'), 'Reading');
+  const renamed = { ...books, name: 'Reading', updated_at: 'v2' };
+  jest.mocked(getCategories).mockResolvedValue([system, renamed]);
+  await fireEvent.press(screen.getByText('Save name'));
+  expect(changeCategory).toHaveBeenCalledWith('sandbox', 'rename_category', books, 'Reading');
+  await fireEvent.press(await screen.findByText('Reading'));
+  await fireEvent.press(screen.getByText('Archive category'));
+  const archived = { ...renamed, archived_at: 'v3', updated_at: 'v3' };
+  jest.mocked(getCategories).mockResolvedValue([system, archived]);
+  await fireEvent.press(screen.getByText('Confirm archive'));
+  expect(changeCategory).toHaveBeenCalledWith('sandbox', 'archive_category', renamed, undefined);
+  await fireEvent.press(await screen.findByText('Reading'));
+  jest.mocked(getCategories).mockResolvedValue([system, renamed]);
+  await fireEvent.press(screen.getByText('Restore category'));
+  expect(changeCategory).toHaveBeenCalledWith('sandbox', 'restore_category', archived, undefined);
+  expect(await screen.findByText('Reading')).toBeVisible();
+  await act(() => jest.mocked(NetInfo.addEventListener).mock.calls[0][0]({ isConnected: false } as NetInfoState));
+  expect(screen.getByRole('button', { name: 'New category' })).toBeDisabled();
+});
+
+test('creating a category in a transaction preserves its draft and requires a separate save', async () => {
+  jest.mocked(changeCategory).mockResolvedValue(books);
+  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options: [
+    ...options, { value: 'old', label: 'Archived label', archived: true },
+  ] });
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.press(await screen.findByText('Edit transaction'));
+  expect(screen.queryByText('Archived label')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Note'), 'Keep me');
+  await fireEvent.press(screen.getByText('New category'));
+  await fireEvent.changeText(screen.getByLabelText('Category name'), 'Books');
+  await fireEvent.press(screen.getByText('Create category'));
+  expect(await screen.findByDisplayValue('Keep me')).toBeVisible();
+  expect(await screen.findByText('Books')).toBeVisible();
+  expect(saveLedger).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Save changes'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'edit', connected, expect.objectContaining({ category: books.id, note: 'Keep me' }));
+});
+
+test('budget choices include custom categories and exclude archived ones', async () => {
+  jest.mocked(getBudgetMonth).mockResolvedValue({ ...december, categories: [
+    { ...december.categories[0], id: 'old', name: 'Past', archived: true },
+    { ...december.categories[0], id: books.id, name: books.name, key: books.category_key },
+  ] });
+  await renderRouter('./app', { initialUrl: '/budget' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.press(await screen.findByText('Create budget'));
+  expect(screen.queryByText('Add Past')).toBeNull();
+  await fireEvent.press(screen.getByText('Add Books'));
+  expect(screen.getByLabelText('Books target')).toBeVisible();
+});
+
+test('future merchant rule selects the software category and Expense without touching history', async () => {
+  const source = { ...connected, original_merchant: 'OpenAI', payment_channel: null };
+  jest.mocked(getRules).mockResolvedValue({ options: [...options, { value: 'soft', label: 'Subscriptions & Software' },
+    { value: 'old', label: 'Old category', archived: true }], rules: [], accounts: [], source });
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/category-rules?source=live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.press(await screen.findByText('Subscriptions & Software'));
+  expect(screen.queryByText('Old category')).toBeNull();
+  await fireEvent.press(screen.getByText('Expense'));
+  await fireEvent.press(screen.getByText('Save rule'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'save_rule', null, expect.objectContaining({
+    term: 'OpenAI', category: 'soft', direction: 'outgoing', flow: 'expense', history: false,
+  }));
+  expect(previewRule).not.toHaveBeenCalled();
+});
+
+test('Activity can filter previous payments by archived category ID', async () => {
+  const user = userEvent.setup();
+  jest.mocked(getBudgetMonth).mockResolvedValue({ ...december, categories: [
+    { ...december.categories[0], id: books.id, name: books.name, key: books.category_key, archived: true },
+  ] });
+  await renderRouter('./app', { initialUrl: '/transactions' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await user.press(await screen.findByRole('button', { name: 'Show filters' }));
+  await user.press(screen.getByRole('button', { name: 'Category, All categories' }));
+  await user.press(screen.getByRole('button', { name: 'Books · Archived' }));
+  await user.press(screen.getByText('Show transactions'));
+  expect(getActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), activityKey(0, { ...allActivity, category: books.id }));
 });

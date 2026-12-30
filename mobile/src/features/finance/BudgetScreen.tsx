@@ -33,7 +33,10 @@ export function BudgetScreen() {
   const [editing, setEditing] = useState<{ report: BudgetMonth; mode: ConnectionMode }>();
   const [busy, setBusy] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
-  const report = editing?.report ?? data;
+  // Refresh category labels and choices without replacing a draft's plan version.
+  const samePlan = editing && data && editing.mode === state?.mode && editing.report.month === data.month &&
+    editing.report.currency === data.currency && editing.report.version === data.version;
+  const report = samePlan ? data : editing?.report ?? data;
   const mode = editing?.mode ?? state?.mode;
   function close() {
     setEditing(undefined);

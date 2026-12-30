@@ -146,10 +146,14 @@ test('ledger edits evict related reports and forecasts while leaving balances in
   jest.spyOn(session, 'warm').mockResolvedValue(undefined);
   await session.status();
   await session.disk.write('sandbox', ['budget', '2026-12-01'], sample);
+  await session.disk.write('sandbox', ['catalog'], sample);
+  await session.disk.write('sandbox', ['rules', null], sample);
   await session.disk.write('sandbox', ['upcoming'], sample);
   await session.disk.write('sandbox', ['balance', null, '1M'], sample);
   await session.refreshRecent('sandbox', true);
   session.changed('ledger');
+  expect(await session.cached(['catalog'])).toBeUndefined();
+  expect(await session.cached(['rules', null])).toBeUndefined();
   expect(await session.cached(['budget', '2026-12-01'])).toBeUndefined();
   expect(await session.cached(['detail', pending.id])).toBeUndefined();
   expect(await session.cached(['upcoming'])).toBeUndefined();
