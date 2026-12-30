@@ -22,6 +22,7 @@ function validLine(value: unknown) {
   ) return false;
   const fields = Object.keys(line).length;
   switch (line.kind) {
+    case "merchant_refund":
     case "linked_expense":
       return fields === 4 && isUuid(line.expense) && validVersion(line.version);
     case "category_only":
@@ -123,6 +124,8 @@ function validData(action: string, data: JsonObject) {
         : validRule(data);
     case "save_rule":
       return validRule(data);
+    case "purchase":
+      return Object.keys(data).length === 1 && isUuid(data.category);
     case "edit":
       if ("excluded" in data && typeof data.excluded !== "boolean") {
         return false;

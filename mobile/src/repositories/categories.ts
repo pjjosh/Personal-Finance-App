@@ -7,7 +7,7 @@ export type Category = {
   id: string; name: string; category_key: string; archived_at: string | null; updated_at: string;
 };
 export type CategoryAction = 'create_category' | 'rename_category' | 'archive_category' | 'restore_category';
-export type CategoryOption = { value: string; label: string; archived?: boolean };
+export type CategoryOption = { value: string; label: string; key?: string; archived?: boolean };
 
 export async function getCategories(_mode: ConnectionMode, signal: AbortSignal) {
   if (!supabase) throw new Error('Supabase unavailable');

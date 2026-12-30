@@ -1,4 +1,5 @@
 import { formatBalance } from '../../repositories/connected-accounts';
+import { reviewReasons, displayCategory } from './review';
 import type { Entry } from '../../repositories/ledger';
 import { categoryIcon, ListRow } from '../../components/ListRow';
 
@@ -31,10 +32,10 @@ export function signedAmount(entry: Entry) {
 
 export function EntryRow({ entry, divider = false, preview = true }: { entry: Entry; divider?: boolean; preview?: boolean }) {
   const flow = flowLabel(entry);
-  const category = entry.category || 'Uncategorized';
+  const category = displayCategory(entry);
   const status = [entry.pending && 'Pending', entry.excluded_from_budget && 'Excluded', entry.review && 'Review']
     .filter(Boolean).join(' · ');
-  const subtitle = [flow !== 'Expense' && flow, category !== flow && category, entry.account].filter(Boolean).join(' · ');
+  const subtitle = [flow !== 'Expense' && flow, category !== flow && category, entry.account, ...reviewReasons(entry)].filter(Boolean).join(' · ');
   const positive = BigInt(entry.amount) > 0n;
   const value = signedAmount(entry);
   return <ListRow icon={entryIcon(entry)} title={entry.merchant} divider={divider} value={value} positive={positive}

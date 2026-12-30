@@ -206,6 +206,18 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
       ])).status,
       200,
     );
+    const refund = { ...part, kind: "merchant_refund" };
+    equal((await allocate([refund])).status, 200);
+    equal((await allocate([{ ...refund, category: owner }])).status, 400);
+    equal((await allocate([{ ...refund, version: null }])).status, 400);
+    const purchase = { ...edit, action: "purchase", data: { category: owner } };
+    equal((await send(purchase)).status, 200);
+    equal((await send({ ...purchase, data: {} })).status, 400);
+    equal(
+      (await send({ ...purchase, data: { category: owner, flow: "income" } }))
+        .status,
+      400,
+    );
     equal((await allocate([])).status, 200);
     equal(
       (await send({ ...edit, action: "reject_reimbursement", data: target }))
@@ -252,7 +264,7 @@ Deno.test("Ledger mutations bind owner and environment, validate actions and rep
     Deno.env.set("PLAID_ENV", "production");
     equal((await send({ ...edit, mode: "production" })).status, 403);
     equal((await send({ ...create, mode: "production" })).status, 403);
-    equal(calls, 16);
+    equal(calls, 18);
   } finally {
     globalThis.fetch = fetch;
     for (const [key, value] of original) {

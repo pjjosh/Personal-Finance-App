@@ -12,11 +12,33 @@ Use the existing hosted account on the iPhone for manual testing. Edits there pe
 
 The [one-time connection and first import](docs/venmo.md) are complete. Keep new linking disabled. Use **Accounts** for the observed wallet balance and **Activity → Needs review** to inspect payments. Wallet activity starts unclassified for budgeting. Confirm a transfer only when both entries describe the same movement. For login repair use `node scripts/link.mjs reauth --hosted` and select Venmo.
 
-The [shared reimbursement workflow](docs/venmo.md#shared-venmo-and-zelle-rollout) is deployed and historical tagging is complete. Chase supplies Zelle through its existing bank feed. No additional connection is needed. In **Activity → Needs review**, open a posted incoming Venmo or Zelle payment and choose **Assign payment** to split it across expenses or categories. Review possible transfers first. Use **Edit transaction** for an outgoing shared expense, genuine income or an internal transfer. Unassigned amounts stay in review.
+The [shared reimbursement workflow](docs/venmo.md#shared-venmo-and-zelle-rollout) is deployed and historical tagging is complete. Chase supplies Zelle through its existing bank feed. No additional connection is needed. In **Activity → Needs review**, open a posted incoming Venmo or Zelle payment and choose **Assign payment** to split it across expenses or categories. Review possible transfers first. Choose the payment purpose before categorizing outgoing spending. Unassigned amounts stay in review.
+
+## Iteration 14.9 transaction review and refunds
+
+**The 14.9 backend is live. Update the iPhone before saving refund links.** Production runs `20261230000300_review_refunds.sql` and `ledger-actions` v13. The deployment left existing transactions, allocations, rules and budget totals unchanged. See [iPhone acceptance](#iphone-acceptance) for installation and checks.
+
+### Review a payment
+
+1. In **Activity → Needs review**, open a payment and read **What needs review**. Check possible transfers first. Confirm only if both entries moved your money between accounts you own. Reject an unrelated match. If the purpose is unclear, leave the transaction in review.
+2. For rent paid through Zelle or dinner paid through Venmo, choose **Purchase or shared expense**, select **Housing** or **Dining**, then **Save expense**. This counts the payment as spending. The merchant and note are optional. Use **Edit transaction → Advanced editing** for unusual corrections.
+3. For a repayment, select **Assign payment**. Add the original expense and check the amount. The purchase supplies its category. Choose **Add unlinked reimbursement** only when there is no original expense to link. That choice requires a category. Confirm the allocation yourself. A partial payment stays in review until the rest is assigned.
+4. For a merchant credit, select **Link refund**. Check the suggested purchases or search the full history. Link all or part of the credit. The linked amount uses the purchase category, and any remainder keeps the credit’s category. A refund reduces spending once in the month it posts. Open the purchase to see refunds, reimbursements and remaining personal cost. If earlier recoveries already cover the purchase, check those links before changing anything.
+5. To correct a refund, open **Edit refund links**, change the amounts or remove a portion, and confirm. Removing all portions offers **Unlink refund**. **Undo draft changes** discards unsaved edits. **Undo last refund change** loads the last saved links after an edit or unlink. Check and confirm them again. To undo the first link, unlink it.
+
+### Remember this payment
+
+Open a transaction and choose **Remember this payment**. Check the merchant or the text identifying the recipient, the account and the proposed category and treatment. A recipient match uses the words in the payment description, so remove changing reference numbers and check for similar names. If no usable evidence is available, classify just this payment. **Advanced options** includes text matching, account, direction, channel, exact amount and priority.
+
+**Preview changes** shows examples and results. **Save for future payments** leaves history alone. Enable **Include earlier transactions** only for an intentional historical change. Inspect all proposed totals and the example rows before confirming. Manual choices, confirmed links and transfer safeguards remain in force.
+
+### iPhone acceptance
+
+After the backend is current, connect and unlock the paired iPhone and run `nvm use` followed by `node scripts/install-iphone.mjs`. Update before saving refund links. Older apps cannot interpret the new allocation type. Refresh Activity and inspect the review reasons, transfer prompts, refund suggestions and rule preview without saving test data. Use only intended real edits. Check that a resolved payment leaves the queue and the same period agrees across Home, Budget, Insights and recurring activity after refresh and the next sync. Check dark mode, VoiceOver, large text and offline read-only behavior.
 
 ## Iteration 14.8 categories and automation
 
-**Production backend deployed. The iPhone update and owner walkthrough are pending.** The migration added Subscriptions & Software and `ledger-actions` v12 is active. For the linked Production project, start with step 3 of [rollout and acceptance](#rollout-and-acceptance).
+Iteration 14.8 added Subscriptions & Software. The current release includes these category and automation features.
 
 ### Manage your categories
 
@@ -27,7 +49,7 @@ The [shared reimbursement workflow](docs/venmo.md#shared-venmo-and-zelle-rollout
 
 ### Automate future payments
 
-Open a posted transaction and tap **Create rule from transaction**. Check the original text and direction. For example, match the exact merchant OpenAI and choose **Subscriptions & Software** and **Expense**, or match Spotify and choose **Entertainment** and **Expense**. For [Zelle rent](#iteration-147-payment-rules), use the distinctive recipient text. Narrow by channel, account or exact amount and currency as appropriate. The migration creates no rules.
+Open a posted transaction and tap **Remember this payment**. Check the original text and direction. For example, match the exact merchant OpenAI and choose **Subscriptions & Software** and **Expense**, or match Spotify and choose **Entertainment** and **Expense**. For [Zelle rent](#iteration-147-payment-rules), use the distinctive recipient text. Narrow by channel, account or exact amount and currency as appropriate. The migration creates no rules.
 
 Leave **Include earlier transactions** off for future imports. For an intentional historical change, enable it and tap **Preview changes**. The preview shows the count, up to ten recent examples and spending and income before and after for **all changed payments**, grouped by currency. A category change can move spending between budgets while overall spending stays the same. Review the scope before confirming. Back out to leave history unchanged.
 
@@ -44,7 +66,7 @@ Use **Activity → Manage payment rules → Edit rule** to change matching, adju
 
 **Complete.** The original rollout used `ledger-actions` v11. Builds older than 14.7 cannot save rules.
 
-1. Open the original outgoing rent transaction and choose **Create rule from transaction**. For a Zelle payment, check **Zelle**, **Outgoing** and the correct account.
+1. Open the original outgoing rent transaction and choose **Remember this payment**. For a Zelle payment, check **Zelle**, **Outgoing** and the correct account.
 2. Under **Description contains**, keep a distinctive recipient name or phrase that repeats each month. Remove changing reference numbers. Optionally enable **Match exact amount** if rent is fixed. An amount or payment provider alone cannot identify rent.
 3. Choose **Housing** and **Expense**. Leave **Include earlier transactions** off for future imports only. Turn it on to restore eligible historical rent. Choose **Preview changes**, check the count and examples, then **Confirm and save rule** only if the scope is correct.
 4. Check the corresponding month's Housing total and recurring activity. Use **Activity → Manage payment rules** to edit, disable or delete a rule. Existing manual decisions and confirmed reimbursements take priority.

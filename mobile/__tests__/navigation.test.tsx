@@ -308,7 +308,7 @@ test('Home previews five real rows and links to the same transaction and full le
     { ...connected, id: 'payment', merchant: 'Payment', flow: 'transfer', cashflow_source: 'card_payment', pending: false },
     ...['four', 'five', 'six'].map(id => ({ ...connected, id, merchant: id }))];
   jest.mocked(getActivity).mockResolvedValue({ rows, count: rows.length });
-  jest.mocked(getDetail).mockResolvedValue({ entry: connected, related: [], options });
+  jest.mocked(getDetail).mockResolvedValue({ entry: { ...connected, pending: false }, related: [], options });
   await renderRouter('./app');
   await act(() => emitAuth('INITIAL_SESSION', session));
   const user = userEvent.setup();
@@ -319,7 +319,7 @@ test('Home previews five real rows and links to the same transaction and full le
   expect(screen.getByRole('link', { name: /Payment, .*Card payment/ })).toBeVisible();
   await user.press(screen.getByText('Linked purchase'));
   expect(screen).toHavePathname('/connected-transaction/live-1');
-  expect(await screen.findByText('Create rule from transaction')).toBeVisible();
+  expect(await screen.findByText('Remember this payment')).toBeVisible();
   await act(() => router.back());
   await user.press(await screen.findByText('View all'));
   expect(screen).toHavePathname('/transactions');
@@ -1179,7 +1179,7 @@ test('a tied suggestion remains a draft until confirmed, then opens the linked c
   await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
   await act(() => emitAuth('INITIAL_SESSION', session));
   await fireEvent.press(await screen.findByText('Assign payment'));
-  expect(await screen.findByText(/Tied score.*Possible equal share/)).toBeVisible();
+  expect(await screen.findByText(/Several possible matches.*Possible equal share/)).toBeVisible();
   await fireEvent.press(screen.getByText('Add expense'));
   expect(saveLedger).not.toHaveBeenCalled();
   jest.mocked(getDetail).mockImplementation(async (_mode, _signal, id) => ({
@@ -1189,7 +1189,7 @@ test('a tied suggestion remains a draft until confirmed, then opens the linked c
       { ...entry, updated_at: 'later', portions: [part], offset_minor: '4000', unresolved_minor: '0', review: false },
   }));
   await fireEvent.press(screen.getByText('Confirm allocation'));
-  expect(await screen.findByText('$0.00 unassigned')).toBeVisible();
+  expect(await screen.findByText('Fully assigned')).toBeVisible();
   expect(saveLedger).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByText('Group dinner'));
   expect(await screen.findByText('$40.00 recovered · $120.00 personal cost')).toBeVisible();
@@ -1344,4 +1344,120 @@ test('Activity can filter previous payments by archived category ID', async () =
   await user.press(screen.getByRole('button', { name: 'Books · Archived' }));
   await user.press(screen.getByText('Show transactions'));
   expect(getActivity).toHaveBeenLastCalledWith('sandbox', expect.anything(), activityKey(0, { ...allActivity, category: books.id }));
+});
+
+test.each(['zelle', 'venmo'])('guided %s purchase asks for a real category then leaves review', async channel => {
+  const entry: Entry = { ...connected, review: true, review_reasons: ['sent'], payment_channel: channel,
+    flow: 'adjustment', cashflow_source: channel === 'zelle' ? 'zelle_review' : 'wallet_review',
+    category_id: null, category_source: 'fallback', category: 'Uncategorized', pending: false };
+  const pick = channel === 'zelle' ? 'Housing' : 'Dining';
+  const choices = [...options, { value: 'housing', label: 'Housing' }, { value: 'income', label: 'Income' }];
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [], options: choices });
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText(/Choose what you paid for/)).toBeVisible();
+  await fireEvent.press(screen.getByText('Purchase or shared expense'));
+  expect(screen.getByRole('button', { name: 'Save expense' })).toBeDisabled();
+  expect(screen.queryByText('Income')).toBeNull();
+  expect(screen.queryByText('Cashflow type')).toBeNull();
+  await fireEvent.press(screen.getByText(pick));
+  jest.mocked(getDetail).mockResolvedValue({ entry: { ...entry, review: false, updated_at: 'later', flow: 'expense',
+    cashflow_source: 'manual', category_source: 'manual', category: pick, category_id: pick.toLowerCase() }, related: [], options: choices });
+  await fireEvent.press(screen.getByText('Save expense'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'purchase', entry, { category: pick.toLowerCase() });
+  expect(await screen.findByText('Expense · ' + pick)).toBeVisible();
+  expect(screen.queryByText('Needs review')).toBeNull();
+  expect(screen.getByText('Remember this payment')).toBeVisible();
+  await fireEvent.press(screen.getByText('Edit transaction'));
+  expect(screen.queryByText('Cashflow type')).toBeNull();
+  await fireEvent.press(screen.getByText('Advanced editing'));
+  expect(screen.getByText('Cashflow type')).toBeVisible();
+});
+
+test('a Venmo funding match blocks payment assignment until transfer review', async () => {
+  const entry = { ...connected, amount: '5000', pending: false, payment_channel: 'venmo', flow: 'adjustment',
+    cashflow_source: 'wallet_review', review: true, review_reasons: ['check_transfer', 'received'] };
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [{ ...connected, id: 'bank', amount: '-5000' }], options });
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Confirm transfer')).toBeVisible();
+  expect(screen.getByText(/Check a possible transfer/)).toBeVisible();
+  expect(screen.queryByText('Assign payment')).toBeNull();
+  expect(screen.queryByText('Remember this payment')).toBeNull();
+});
+
+const credit: Entry = { ...connected, pending: false, amount: '4000', is_refund: true, linked_refund_minor: '0',
+  merchant: 'Cafe refund', cashflow_source: 'refund', review: true, review_reasons: ['category'] };
+const original = { id: 'e', version: 'v1', merchant: 'Cafe', date: '2026-12-17', category: 'Dining', amount: '5000',
+  capacity: '3000', score: 40, reasons: ['Similar wording'], ambiguous: true };
+
+test('partial refund inherits the purchase category, enforces remaining cost and sends only the linked amount', async () => {
+  jest.mocked(getDetail).mockResolvedValue({ entry: credit, related: [], options });
+  jest.mocked(getExpenseOptions).mockResolvedValue([original, { ...original, id: 'other', capacity: '0' }]);
+  jest.mocked(saveLedger).mockResolvedValue(undefined);
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.press(await screen.findByText('Link refund'));
+  expect(await screen.findByText(/Already fully recovered/)).toBeVisible();
+  const buttons = screen.getAllByRole('button', { name: 'Add expense' });
+  expect(buttons[1]).toBeDisabled();
+  await fireEvent.press(buttons[0]);
+  expect(screen.getByText(/Uses Dining from the purchase/)).toBeVisible();
+  expect(screen.getByText('$10.00 kept in the refund category')).toBeVisible();
+  expect(screen.queryByText('Add unlinked reimbursement')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Amount 1'), '35');
+  expect(screen.getByRole('button', { name: 'Confirm refund links' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('Amount 1'), '29.99');
+  await fireEvent.press(screen.getByText('Confirm refund links'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'allocate', credit, { currency: 'USD', lines: [
+    { kind: 'merchant_refund', amount: '2999', expense: 'e', version: 'v1' },
+  ] });
+});
+
+test('undo of a saved refund unlink requires explicit confirmation and a fresh expense version', async () => {
+  const entry = { ...credit, undo_refunds: [{ expense: 'e', version: 'latest', label: 'Cafe', category: 'Dining', amount: '4000' }] };
+  jest.mocked(getDetail).mockResolvedValue({ entry, related: [], options });
+  jest.mocked(getExpenseOptions).mockResolvedValue([]);
+  await renderRouter('./app', { initialUrl: '/connected-transaction/live-1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  await fireEvent.press(await screen.findByText('Undo last refund change'));
+  expect(saveLedger).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Confirm refund links'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'allocate', entry, { currency: 'USD', lines: [
+    { kind: 'merchant_refund', amount: '4000', expense: 'e', version: 'latest' },
+  ] });
+});
+
+test('remember rent previews earlier results but saves only future matches by default', async () => {
+  const source = { ...connected, amount: '-260000', pending: false, payment_channel: 'zelle', original_merchant: null,
+    description: 'Zelle payment to Example Property', category_source: 'manual', category_id: 'home', cashflow_source: 'manual' };
+  jest.mocked(getRules).mockResolvedValue({ options: [{ value: 'home', label: 'Housing' }],
+    accounts: [{ value: source.account_id, label: 'Checking' }], rules: [], source });
+  jest.mocked(previewRule).mockResolvedValue({ count: 0, unchanged: 1, stamp: 'a'.repeat(64), totals: [], examples: [],
+    unchangedExamples: [{ label: 'Example Property', date: source.date, amount: source.amount, currency: 'USD' }] });
+  await renderRouter('./app', { initialUrl: '/category-rules?source=live-1&remember=1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText('Same recipient')).toBeVisible();
+  expect(screen.queryByLabelText('Priority')).toBeNull();
+  await fireEvent.press(screen.getByText('Preview changes'));
+  expect(await screen.findByText(/Future payments only/)).toBeVisible();
+  expect(screen.getByText(/Example Property.*Unchanged/)).toBeVisible();
+  expect(saveLedger).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Save for future payments'));
+  expect(saveLedger).toHaveBeenCalledWith('sandbox', 'save_rule', null, expect.objectContaining({
+    category: 'home', term: source.description, direction: 'outgoing', account: source.account_id,
+    flow: 'expense', channel: 'zelle', history: false,
+  }));
+});
+
+test('remember cannot invent missing Venmo evidence', async () => {
+  jest.mocked(getRules).mockResolvedValue({ options, accounts: [], rules: [], source: {
+    ...connected, payment_channel: 'venmo', original_merchant: null, description: null, pending: false,
+  } });
+  await renderRouter('./app', { initialUrl: '/category-rules?source=live-1&remember=1' });
+  await act(() => emitAuth('INITIAL_SESSION', session));
+  expect(await screen.findByText(/No usable name/)).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Match text'), 'Unverified recipient');
+  expect(screen.getByRole('button', { name: 'Preview changes' })).toBeDisabled();
 });

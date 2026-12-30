@@ -18,6 +18,14 @@ export function profileDate(timeZone: string, date = new Date()) {
 // movement intact for ordinary Activity and detail pages.
 function expenseRows(rows: Entry[]): Entry[] {
   return rows.flatMap(row => {
+    if (row.is_refund && row.flow === 'expense') {
+      const linked = (row.portions ?? []).filter(p => p.receipt === row.id && p.status === 'confirmed' && p.kind === 'merchant_refund');
+      const remainder = BigInt(row.amount) - linked.reduce((n, p) => n + BigInt(p.amount), 0n);
+      return [...linked.sort((a, b) => a.id.localeCompare(b.id)).map(p => ({
+        ...row, amount: p.amount, portion_id: p.id, portion_kind: p.kind,
+        expense_id: p.expense, category_id: p.category, category: p.categoryName,
+      })), ...(remainder > 0n ? [{ ...row, linked_refund_minor: '0', amount: remainder.toString() }] : [])];
+    }
     if (row.flow === 'expense') return [row];
     if (row.flow !== 'adjustment' || row.pending || row.excluded_from_budget) return [];
     return (row.portions ?? []).filter(p => p.receipt === row.id && p.status === 'confirmed' &&

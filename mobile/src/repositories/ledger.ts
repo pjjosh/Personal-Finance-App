@@ -31,6 +31,11 @@ export type Entry = {
   review: boolean;
   payment_channel?: string | null;
   portions?: Portion[];
+  review_reasons?: string[];
+  refunded_minor?: string;
+  linked_refund_minor?: string;
+  is_refund?: boolean;
+  undo_refunds?: { expense: string; amount: string; version: string; label: string; category: string | null }[];
   unresolved_minor?: string;
   offset_minor?: string;
   recovered_minor?: string;
@@ -105,8 +110,8 @@ export async function getActivity(mode: ConnectionMode, signal: AbortSignal, key
 
 async function categories(mode: ConnectionMode, signal: AbortSignal): Promise<CategoryOption[]> {
   const data = await getCategories(mode, signal);
-  return data.map(({ id, name, archived_at }) => ({
-    value: id, label: archived_at ? name + ' · Archived' : name, archived: !!archived_at,
+  return data.map(({ id, name, archived_at, category_key }) => ({
+    value: id, key: category_key, label: archived_at ? name + ' · Archived' : name, archived: !!archived_at,
   }));
 }
 
@@ -159,6 +164,9 @@ const preview = z.object({
     beforeSpending: z.string().regex(/^-?\d+$/), afterSpending: z.string().regex(/^-?\d+$/),
     beforeIncome: z.string().regex(/^-?\d+$/), afterIncome: z.string().regex(/^-?\d+$/),
   })),
+  unchangedExamples: z.array(z.object({
+    date: z.iso.date(), label: z.string(), amount: z.string().regex(/^-?\d+$/), currency: z.string().regex(/^[A-Z]{3}$/),
+  })).max(10).optional(),
   examples: z.array(z.object({
     date: z.iso.date(), label: z.string(), amount: z.string().regex(/^-?\d+$/), currency: z.string().regex(/^[A-Z]{3}$/),
     beforeCategory: z.string().nullable(), afterCategory: z.string().nullable(), beforeFlow: z.string(), afterFlow: z.string(),
@@ -176,7 +184,7 @@ export async function previewRule(mode: ConnectionMode, rule: Rule | null, data:
   return preview.parse(result.data?.preview);
 }
 
-export async function saveLedger(mode: ConnectionMode, action: 'allocate' | 'reject_reimbursement' | 'edit' | 'confirm' | 'reject' | 'unlink' | 'save_rule' | 'delete_rule',
+export async function saveLedger(mode: ConnectionMode, action: 'purchase' | 'allocate' | 'reject_reimbursement' | 'edit' | 'confirm' | 'reject' | 'unlink' | 'save_rule' | 'delete_rule',
   target: Entry | Rule | null, data: Record<string, unknown> = {}) {
   const result = await client().functions.invoke('ledger-actions', {
     body: { action, mode, id: target?.id ?? null, version: target?.updated_at ?? null, data },

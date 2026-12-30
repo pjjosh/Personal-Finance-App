@@ -12,6 +12,7 @@ import { IconTile, ListRow } from '../../components/ListRow';
 import { dateLabel } from '../net-worth/model';
 import type { CategoryOption } from '../../repositories/categories';
 import { CategoryForm } from './CategoriesScreen';
+import { canRemember, displayCategory, purchaseAvailable, reviewReasons } from './review';
 import { ReimbursementEditor } from './ReimbursementEditor';
 import { EntryRow, entryIcon, flowLabel, signedAmount } from './EntryRow';
 import { CacheNotice, Action, Amount, Card, ChoiceList, LoadingState, LinkText, Screen, Section, Input, Toggle } from '../../components/ui';
@@ -53,7 +54,7 @@ export function ConnectedDetailScreen() {
             {entry.pending ? 'Pending' : 'Posted'}
           </Text>
           {entry.review && <Text style={styles.badge}>Needs review</Text>}
-          <Text style={styles.muted}>{flowLabel(entry) + ' · ' + (entry.category ?? 'Uncategorized')}</Text>
+          <Text style={styles.muted}>{flowLabel(entry) + ' · ' + displayCategory(entry)}</Text>
         </View>
       </Card>
       <CacheNotice saved={cached ? fetchedAt : undefined} missing={!online && failed} />
@@ -83,15 +84,19 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
     merchant !== (entry.override ?? '') || note !== (entry.note ?? '');
   const [assigning, setAssigning] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [purchase, setPurchase] = useState(false);
+  const [purpose, setPurpose] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  async function apply(action: 'edit' | 'confirm' | 'reject' | 'unlink', other?: Entry) {
+  async function apply(action: 'purchase' | 'edit' | 'confirm' | 'reject' | 'unlink', other?: Entry) {
     if (readOnly || busy) return;
     setBusy(true);
     setFailed(false);
     try {
       await saveLedger(mode, action, entry, other ? { other: other.id, otherVersion: other.updated_at } :
-        action === 'edit' ? { category: category || null, merchant, note, flow, excluded } : {});
+        action === 'purchase' ? { category } :
+        action === 'edit' ? { category: category || null, merchant, note, flow: purpose ?? flow, excluded } : {});
       store?.changed('ledger');
     } catch {
       setFailed(true);
@@ -105,32 +110,59 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
     setMerchant(entry.override ?? '');
     setNote(entry.note ?? '');
     setFailed(false);
+    setAdvanced(false);
+    setPurchase(false);
+    setPurpose(undefined);
     setEditing(false);
   }
 
   const edit = readOnly || busy ? undefined : () => setEditing(true);
+  const match = !!related.length || !!entry.review_reasons?.includes('check_transfer');
   const summary = <>
     <View>
       <Text accessibilityRole="header" style={styles.sectionTitle}>Details</Text>
       <ListRow icon="accounts" title="Account" subtitle={entry.account} divider
         href={{ pathname: '/connected-account/[id]', params: { id: entry.account_id } }} />
-      <ListRow icon="target" title="Category" subtitle={entry.category ?? 'Uncategorized'} divider onPress={edit} />
+      <ListRow icon="target" title="Category" subtitle={displayCategory(entry)} divider onPress={edit} />
       <ListRow icon="other" title={entry.original_merchant ? 'Original merchant' : 'Merchant'} subtitle={entry.original_merchant ?? entry.merchant} divider onPress={edit} />
       <ListRow icon="note" title="Notes" subtitle={entry.note || 'No notes'} onPress={edit} />
       {!!entry.description && <Text style={styles.muted}>{entry.description}</Text>}
     </View>
     <View>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>Rules &amp; treatment</Text>
-      <ListRow icon="activity" title={flowLabel(entry)} divider onPress={edit}
-        subtitle={'Type source · ' + entry.cashflow_source.replaceAll('_', ' ')} />
-      <ListRow icon="budget" title="Exclude from budget and savings" value={entry.excluded_from_budget ? 'Yes' : 'No'}
-        subtitle={'Category source · ' + (entry.category_source ?? 'Unknown')} onPress={edit} />
-      {!readOnly && <ListRow icon="filters" title="Create rule from transaction"
-        href={{ pathname: '/category-rules', params: { source: entry.id } }} />}
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Payment details</Text>
+      <ListRow icon="activity" title={flowLabel(entry)} divider onPress={edit} />
+      <ListRow icon="budget" title="Exclude from budget and savings" value={entry.excluded_from_budget ? 'Yes' : 'No'} onPress={edit} />
+      {!readOnly && !match && canRemember(entry) && <ListRow icon="filters" title="Remember this payment"
+        href={{ pathname: '/category-rules', params: { source: entry.id, remember: '1' } }} />}
     </View>
   </>;
+  const blocked = match || entry.pending || entry.transfer_conflict || !!entry.transfer_group_id;
+  const expenseChoices = choices.filter(o => !o.archived && !['income', 'uncategorized'].includes(o.key ?? o.label.toLowerCase()));
+  const canChoose = purchaseAvailable(entry, match);
+  const clarify = !blocked && !entry.portions?.length && !entry.excluded_from_budget &&
+    ['wallet_review', 'zelle_review', 'unclassified', 'possible_transfer', 'account_candidate', 'wallet_bank_review'].includes(entry.cashflow_source);
+  const guide = entry.review && <Card>
+    <Text style={styles.sectionTitle} accessibilityRole="header">What needs review</Text>
+    {reviewReasons(entry).map(reason => <Text key={reason} style={styles.body}>{reason}.</Text>)}
+    {match && !related.length && <Text style={styles.muted}>The other account is unavailable. Check its visibility and refresh before confirming a transfer.</Text>}
+    {entry.pending && <Text style={styles.muted}>Wait for this payment to post before assigning it.</Text>}
+    {!!related.length && !entry.transfer_group_id && <Text style={styles.muted}>Check the other account below. Confirm a transfer only if both entries moved your own money. Otherwise reject the match.</Text>}
+    {!readOnly && canChoose && <Action label="Purchase or shared expense" emphasis disabled={busy}
+      onPress={() => { setCategory(initialCategory); setPurchase(true); }} />}
+    {entry.is_refund && !entry.pending && !entry.excluded_from_budget &&
+      <Text style={styles.muted}>Link the refund below, or use Edit transaction to categorize any unlinked amount.</Text>}
+    {!readOnly && clarify && <>
+      {BigInt(entry.amount) > 0n && !entry.payment_channel && <Action label="This is income" disabled={busy} onPress={() => setPurpose('income')} />}
+      {BigInt(entry.amount) > 0n && !entry.payment_channel && entry.cashflow_source === 'unclassified' &&
+        <Action label="Merchant refund" disabled={busy} onPress={() => setPurpose('expense')} />}
+      <Action label="Between my accounts" disabled={busy} onPress={() => setPurpose('transfer')} />
+    </>}
+    {['wallet_bank_review','possible_transfer','account_candidate','payment_reversal','zelle_conflict'].includes(entry.cashflow_source) && !blocked &&
+      <Text style={styles.muted}>If you know the purpose, use Edit transaction → Advanced editing. Otherwise leave it for review.</Text>}
+    {entry.excluded_from_budget && <Text style={styles.muted}>This payment is excluded. Include it in Edit transaction before assigning it.</Text>}
+  </Card>;
   const allocation = <ReimbursementEditor key="payment" entry={entry} options={choices} mode={mode} reload={reload}
-    readOnly={readOnly || busy} possibleTransfer={related.length > 0} editing={assigning} setEditing={setAssigning} />;
+    readOnly={readOnly || busy} possibleTransfer={match} editing={assigning} setEditing={setAssigning} />;
   if (assigning) return <>
     {allocation}
     {readOnly && <Text style={styles.muted}>Read only · Reconnect to continue editing.</Text>}
@@ -139,6 +171,7 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
   if (readOnly) return <>
     <Text style={styles.muted}>Read only · Refresh online to edit this transaction.</Text>
     {dirty && <Text style={styles.muted}>You have unsaved changes. Stay on this page to keep your draft.</Text>}
+    {guide}
     {allocation}
     {summary}
   </>;
@@ -150,7 +183,23 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
       reload();
     }} />
   </Card>;
+  if (purchase || purpose) return <Card>
+    {purchase ? <>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Purchase or shared expense</Text>
+      <Text style={styles.body}>Choose a category to count this payment as spending. You can link repayments later.</Text>
+      <ChoiceList label="Expense category · Required" disabled={busy} options={expenseChoices} selected={category} onSelect={setCategory} />
+      <Action label="New category" disabled={busy} onPress={() => setCreating(true)} />
+    </> : <Text style={styles.body}>{purpose === 'transfer' ?
+      'Confirm this moved money between your own accounts. It will count toward neither spending nor income.' :
+      purpose === 'income' ? 'Count this as income only if it was earned, not a repayment.' :
+      'This credit will reduce spending. You can link it to the purchase after saving.'}</Text>}
+    {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Refresh and check for a changed payment or transfer match.</Text>}
+    <Action emphasis disabled={busy || (purchase && !expenseChoices.some(o => o.value === category))}
+      label={purchase ? 'Save expense' : 'Confirm choice'} onPress={() => apply(purchase ? 'purchase' : 'edit')} />
+    <Action label="Cancel" disabled={busy} onPress={discard} />
+  </Card>;
   return <>
+    {!editing && guide}
     {!editing && allocation}
     {!editing && summary}
     {failed && <>
@@ -176,10 +225,14 @@ function Editor({ detail: { entry, options, related }, mode, reload, readOnly }:
     </Section>}
     {editing ? <Section title="Edit transaction">
       <Card>
-        <ChoiceList disabled={busy} label="Category" selected={category} onSelect={setCategory}
+        <Text style={styles.muted}>Category, merchant and note are optional. Changing a category alone keeps the current payment type.</Text>
+        <ChoiceList disabled={busy} label={entry.is_refund ? "Category for unlinked amount" : "Category"} selected={category} onSelect={setCategory}
           options={[{ value: '', label: 'Automatic' }, ...choices.filter(o => !o.archived || o.value === initialCategory)]} />
         <Action disabled={busy} label="New category" onPress={() => setCreating(true)} />
-        {!entry.transfer_group_id && <ChoiceList disabled={busy} label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
+        {!entry.transfer_group_id && !match && <>
+          <Action disabled={busy} label={advanced ? 'Hide advanced editing' : 'Advanced editing'} onPress={() => setAdvanced(!advanced)} />
+          {advanced && <ChoiceList disabled={busy} label="Cashflow type" options={flows} selected={flow} onSelect={setFlow} />}
+        </>}
         {!!entry.portions?.length && (flow !== initialFlow || excluded) &&
           <Text style={styles.muted}>Changing treatment or excluding this entry can suspend linked reimbursements.</Text>}
         <Text style={styles.inputLabel}>Exclude from budget and savings</Text>

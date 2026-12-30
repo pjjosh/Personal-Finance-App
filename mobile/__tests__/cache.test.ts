@@ -258,3 +258,14 @@ test('receipt refresh retires a suspended offset from saved spending and sign-ou
   expect(await new DiskCache('payment-history').read('sandbox', ['recent'])).toBeUndefined();
   await restored.close();
 });
+
+test('offline drill-down projects refund links and only the remaining standalone credit', () => {
+  const row = { ...pending, pending: false, amount: '5000', is_refund: true, flow: 'expense', currency: 'USD',
+    category_id: 'original', portions: [{ id: 'part', receipt: pending.id, amount: '3000', kind: 'merchant_refund',
+      status: 'confirmed', expense: 'e', category: 'food', categoryName: 'Food' }] } as Entry;
+  const data = { ...recent, rows: [row] };
+  const filter = (category: string) => activityKey(0, { ...allActivity, budgetCurrency: 'USD', category });
+  expect(recentPage(data, filter('food'))).toMatchObject({ count: 1, rows: [{ amount: '3000', expense_id: 'e' }] });
+  expect(recentPage(data, filter('original'))).toMatchObject({ count: 1, rows: [{ amount: '2000' }] });
+  expect(recentPage(data, activityKey(0))).toMatchObject({ count: 1, rows: [{ amount: '5000' }] });
+});
